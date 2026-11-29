@@ -405,6 +405,12 @@ test("custom background setting is persisted locally and restored at startup", (
 });
 
 
+test("network status delegates its offline notice to the centralized i18n key", () => {
+  const source = read("src/network-status.js");
+  assert.match(source, /import\s+\{\s*translate\s*\}\s+from\s+["']\.\/i18n\.js["']/);
+  assert.match(source, /banner\.textContent\s*=\s*translate\(["']network\.offline["']\)/);
+});
+
 test("PWA manifest is installable and the service worker only caches the app shell", () => {
   const manifest = JSON.parse(read("manifest.webmanifest"));
   const worker = read("service-worker.js");
