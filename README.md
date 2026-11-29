@@ -168,18 +168,55 @@ npx @wjc2821296948/xmrig-proxy-dashboard
 
 ```
 xmrig-proxy-dashboard/
-├── index.html          # 入口 HTML
-├── styles.css          # 完整样式（CSS 变量、响应式、动画）
-├── panel.png           # 预览图
-├── README.md           # 中文文档
-├── README.en.md        # 英文文档
-├── CLAUDE.md           # 项目记忆（供 AI 协作参考）
+├── index.html           # 入口 HTML（1 个经典脚本 + 5 个 module 脚本）
+├── styles.css           # 完整样式（CSS 变量、响应式、动画）
+├── panel.png            # 预览图
+├── social-preview.png   # 社交分享预览图
+├── manifest.webmanifest # PWA 安装清单
+├── service-worker.js    # Service Worker（应用外壳离线缓存）
+├── _headers             # Cloudflare Pages / 静态托管安全响应头
+├── package.json         # npm 包定义（零依赖，含内置静态服务器脚本）
+├── README.md            # 中文文档
+├── README.en.md         # 英文文档
+├── CLAUDE.md            # 项目记忆（供 AI 协作参考）
+├── CODE_OF_CONDUCT.md / CONTRIBUTING.md / SECURITY.md
 ├── .gitignore
-└── src/
-    ├── main.js         # 应用入口、状态机、事件绑定
-    ├── api.js          # 统一 API 请求封装（鉴权、超时、错误归一化）
-    ├── storage.js      # 配置存储抽象（localStorage / sessionStorage）
-    └── ui.js           # UI 组件（Skeleton、Toast、渲染工具函数）
+├── .github/             # GitHub Actions 工作流与 Issue 模板
+├── bin/
+│   └── server.js        # 零依赖静态服务器（npm start / npm serve）
+├── docs/
+│   ├── local-alerts.md  # 本地告警使用指南
+│   └── ai-browser-qa.md # 浏览器 QA 说明
+├── icons/               # PWA 图标
+├── src/                 # 25 个 ES Module
+│   ├── main.js              # 应用入口、状态机、事件绑定、渲染编排
+│   ├── api.js               # 统一 API 请求封装（鉴权、超时、错误归一化）
+│   ├── storage.js           # 配置 / Profile 存储抽象（localStorage / sessionStorage）
+│   ├── ui.js                # UI 组件（Skeleton、Toast、格式化纯函数）
+│   ├── status.js            # 状态分类状态机（在线 / 预警 / 离线 / 等待中 / 重启中）
+│   ├── escape-html.js       # HTML 转义
+│   ├── i18n.js              # 多语言基础（locale 归一化、翻译查找）
+│   ├── i18n-ui.js           # 界面中文 → 英文文案映射
+│   ├── locale-bootstrap.js  # 首屏前同步检测语言（classic script）
+│   ├── theme-color.js       # 同步浏览器 theme-color 与当前主题
+│   ├── keyboard-shortcuts.js# 键盘快捷键（R 立即刷新）
+│   ├── network-status.js    # 浏览器离线提示横幅
+│   ├── visible-polling.js   # 仅在前台可见时调度自动刷新
+│   ├── visibility-refresh.js# 标签页回到前台时补一次刷新
+│   ├── manual-refresh.js    # 「立即刷新」按钮与状态播报
+│   ├── load-average.js      # 负载均值防御性格式化
+│   ├── metrics-history.js   # 会话内算力 / 矿工历史采样（最多 30 次）
+│   ├── offline-snapshot.js  # 最近一次成功快照的本地缓存（7 天）
+│   ├── snapshot-export.js   # 指标快照导出（不含 URL / Token）
+│   ├── alert-rules.js       # 本地告警判定纯函数
+│   ├── alert-preferences.js # 告警阈值本地持久化
+│   ├── alert-notifications.js# 系统通知权限与消息
+│   ├── advanced-history-chart.js # uPlot 交互式历史图表（按需加载）
+│   ├── background-upload-guard.js # 后台图片处理的过期结果防护
+│   └── public-assets.js     # 静态服务器资源白名单
+├── tests/              # Node 内置测试运行器（npm test）
+└── vendor/
+    └── uplot/          # 本地打包的 uPlot 1.6.32（MIT）
 ```
 
 ---
