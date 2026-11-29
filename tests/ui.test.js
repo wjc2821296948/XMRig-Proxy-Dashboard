@@ -41,12 +41,16 @@ test("number formatting inserts thousands separators", () => {
 });
 
 test("normalizeToastType resolves legacy aliases and rejects unknown types", () => {
+  assert.equal(Object.isFrozen(TOAST_TYPES), true, "exported toast vocabulary must be immutable");
+  assert.throws(() => TOAST_TYPES.push("critical"), TypeError);
+
   for (const type of TOAST_TYPES) {
     assert.equal(normalizeToastType(type), type, `supported type ${type} must pass through`);
   }
 
   // Legacy alias used by early call sites before the vocabulary was finalized.
   assert.equal(normalizeToastType("warn"), "warning");
+  assert.equal(normalizeToastType("critical"), "info", "unsupported values must not enter the private lookup set");
 
   // Unsupported, partial, and non-string inputs fall back to a styled type
   // instead of emitting a class with no matching CSS rule.
@@ -55,13 +59,34 @@ test("normalizeToastType resolves legacy aliases and rejects unknown types", () 
   }
 });
 
+function hasToastSelectorRule(css, type) {
+  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const escapedType = type.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const selectorPattern = new RegExp(
+    `(^|[^\\w-])\\.toast-${escapedType}(?![\\w-])(?=[\\s.:#\\[>+~,{])[^{}]*\\{`,
+    "m",
+  );
+  return selectorPattern.test(withoutComments);
+}
+
 test("toast vocabulary matches the styles defined in styles.css", () => {
   const root = dirname(dirname(fileURLToPath(import.meta.url)));
   const css = readFileSync(join(root, "styles.css"), "utf8");
 
   for (const type of TOAST_TYPES) {
-    assert.match(css, new RegExp(`\\.toast-${type}\\b`), `styles.css must define .toast-${type}`);
+    assert.equal(
+      hasToastSelectorRule(css, type),
+      true,
+      `styles.css must define an actual .toast-${type} selector rule`,
+    );
   }
+});
+
+test("toast CSS guard rejects prefix classes and commented-out rules", () => {
+  assert.equal(hasToastSelectorRule(".toast-warning { color: red; }", "warning"), true);
+  assert.equal(hasToastSelectorRule(".toast-warning:hover { color: red; }", "warning"), true);
+  assert.equal(hasToastSelectorRule(".toast-warning-large { color: red; }", "warning"), false);
+  assert.equal(hasToastSelectorRule("/* .toast-warning { color: red; } */", "warning"), false);
 });
 
 test("toast notifications announce status and have a removal fallback", async () => {

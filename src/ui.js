@@ -34,9 +34,12 @@ function ensureToastContainer() {
  * Supported toast types — the single source of truth for the toast vocabulary.
  * Every `type` argument must resolve to one of these keys, and each key must
  * have a matching `.toast-<type>` rule in styles.css.
- * @type {ReadonlySet<string>}
+ * @type {ReadonlyArray<"info" | "success" | "error" | "warning">}
  */
-export const TOAST_TYPES = new Set(["info", "success", "error", "warning"]);
+export const TOAST_TYPES = Object.freeze(["info", "success", "error", "warning"]);
+
+// Keep the lookup Set private: Object.freeze() does not make Set contents immutable.
+const TOAST_TYPE_SET = new Set(TOAST_TYPES);
 
 /**
  * Legacy aliases kept for backwards compatibility. Early call sites passed
@@ -58,7 +61,7 @@ const TOAST_TYPE_ALIASES = new Map([["warn", "warning"]]);
 export function normalizeToastType(type) {
   if (typeof type !== "string") return "info";
   const resolved = TOAST_TYPE_ALIASES.get(type) || type;
-  return TOAST_TYPES.has(resolved) ? resolved : "info";
+  return TOAST_TYPE_SET.has(resolved) ? resolved : "info";
 }
 
 /**
