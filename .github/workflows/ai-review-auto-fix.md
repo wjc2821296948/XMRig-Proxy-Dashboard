@@ -137,7 +137,7 @@ tools:
     - tail
   cli-proxy: false
 
-max-turns: 40
+max-turns: 500
 max-turn-cache-misses: 200
 max-tool-calls: 160
 max-ai-credits: 10000
