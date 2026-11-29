@@ -57,26 +57,53 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     ▼
 ┌─────────────────────────────────────┐
 │  index.html (入口)                   │
+│  - 1 个经典脚本 locale-bootstrap.js   │
+│  - 5 个 module 脚本：main / i18n-ui   │
+│    / theme-color / keyboard-         │
+│    shortcuts / network-status        │
 │  styles.css (全量样式，CSS 变量主题)   │
 └──────────────┬──────────────────────┘
                │
                ▼
 ┌─────────────────────────────────────┐
-│  src/ (ES Modules)                   │
-│  ├── main.js     应用入口、状态机、   │
-│  │               事件绑定、自动刷新   │
-│  ├── api.js      统一请求封装         │
+│  src/ (ES Modules，共 25 个)         │
+│  核心模块：                          │
+│  ├── main.js      应用入口、状态机、  │
+│  │               事件绑定、渲染编排   │
+│  ├── api.js       统一请求封装        │
 │  │               - 自动注入 Bearer    │
 │  │               - 超时/错误归一化    │
-│  │               - Token 脱敏日志      │
-│  ├── storage.js  配置存储抽象         │
+│  │               - Token 脱敏日志     │
+│  ├── storage.js  配置 / Profile 存储  │
 │  │               - localStorage       │
 │  │               - sessionStorage     │
 │  │               - Remember Me 切换   │
-│  └── ui.js       UI 组件库            │
-│                  - Skeleton Loading   │
-│                  - Toast 通知         │
-│                  - 渲染工具函数        │
+│  ├── status.js    状态分类唯一实现    │
+│  ├── ui.js        UI 组件库           │
+│  │               - Skeleton Loading   │
+│  │               - Toast 通知         │
+│  │               - 渲染工具函数        │
+│  └── escape-html.js  HTML 转义       │
+│  辅助模块（按职责分组）：              │
+│  ├── i18n.js / i18n-ui.js /          │
+│  │   locale-bootstrap.js   多语言     │
+│  ├── theme-color.js /                │
+│  │   keyboard-shortcuts.js /         │
+│  │   network-status.js    页面外壳   │
+│  ├── visible-polling.js /            │
+│  │   visibility-refresh.js /         │
+│  │   manual-refresh.js /             │
+│  │   load-average.js     刷新与指标  │
+│  ├── metrics-history.js /            │
+│  │   offline-snapshot.js /           │
+│  │   snapshot-export.js  会话与离线   │
+│  ├── alert-rules.js /                │
+│  │   alert-preferences.js /          │
+│  │   alert-notifications.js 本地告警 │
+│  ├── advanced-history-chart.js       │
+│  │               uPlot 按需图表      │
+│  └── background-upload-guard.js /    │
+│      public-assets.js    纯辅助模块   │
 └──────────────┬──────────────────────┘
                │
                ▼ 直连 (Authorization: Bearer <token>)
@@ -98,9 +125,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 2. **不引入大型前端框架** — 继续使用原生 ES Module + CSS Variables
 3. **最大程度复用现有代码** — 重构优于重写
 4. **不改变 Dashboard 核心交互** — 自动刷新（默认 10s，可配置 1-120s）、指标含义、卡片布局
-5. **安全优先** — Token 脱敏、CSP、XSS 防护、无 `eval`/`innerHTML` 注入
+5. **安全优先** — Token 脱敏、CSP、XSS 防护；禁 `eval`/`new Function`，`innerHTML` 只承载静态模板骨架，所有动态文本经 `escapeHtml()` 或 `textContent` 注入
 6. **Token 永远只在浏览器本地** — 绝不上传、绝不写入服务端日志
-7. **保持模块化** — `api.js` / `storage.js` / `ui.js` / `main.js` 职责单一
+7. **保持模块化** — 每个模块职责单一（核心模块见上方架构图，`src/` 共 25 个 ES Module）
 8. **代码可维护、可扩展** — 命名清晰、注释完整、类型友好（JSDoc）
 
 ---
@@ -120,6 +147,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ---
 
 ## 关键模块说明 / Key Modules
+
+> 下列为核心模块；其余 20 个辅助模块（多语言、刷新调度、告警、图表、离线快照等）见上方架构图分组。
+> 新增 `src/` 模块时必须同步更新架构图，并由 `tests/docs-structure.test.js` 校验文档与源码一致。
 
 ### `src/api.js`
 ```js
@@ -189,7 +219,7 @@ export function getConfig()    // 响应式获取最新配置
 
 ## 给未来 Claude Code 的提示
 
-- **阅读 `src/` 下四个模块**即可掌握全貌，无需看旧 `script.js`（已废弃）。
+- **阅读 `src/` 下的核心模块**（`main.js` / `api.js` / `storage.js` / `ui.js` / `status.js`）即可掌握业务主链路，其余辅助模块按上方架构图索引，无需看旧 `script.js`（已废弃）。
 - 任何新增网络请求**必须**走 `api.request()`。
 - 任何新增配置读写**必须**走 `storage.*`。
 - 任何新增 UI 反馈**优先**用 `ui.showToast()` / `ui.renderSkeleton()`。
