@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "xmrig-proxy-dashboard-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v4`;
+const CACHE_NAME = `${CACHE_PREFIX}app-shell-v1`;
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -67,6 +67,8 @@ self.addEventListener("install", event => {
   event.waitUntil((async () => {
     // Keep installation atomic: a missing app-shell asset must fail the update
     // rather than activate a worker that cannot serve the offline application.
+    // The cache suffix versions its storage layout, not application content;
+    // network-first fetches refresh app-shell files without manual cache bumps.
     const cache = await caches.open(CACHE_NAME);
     await cache.addAll(APP_SHELL);
     await self.skipWaiting();
@@ -109,6 +111,11 @@ self.addEventListener("fetch", event => {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
+        // Keep the offline navigation fallback current without requiring a
+        // manual cache-name bump whenever index.html changes.
+        if (response.ok && response.type === "basic") {
+          await putCacheBestEffort(indexUrl.href, response.clone());
+        }
         // A server-side failure may be temporary; keep explicit client errors
         // such as 403 and 404 visible instead of masking them with stale HTML.
         if (response.status < 500 || response.status > 599) return response;
@@ -129,13 +136,18 @@ self.addEventListener("fetch", event => {
   if (requestUrl.search || requestUrl.hash || !appShellUrls.has(requestUrl.href)) return;
 
   event.respondWith((async () => {
-    const cached = await matchCacheBestEffort(request);
-    if (cached) return cached;
-
-    const response = await fetch(request);
-    if (response.ok && response.type === "basic") {
-      await putCacheBestEffort(request, response.clone());
+    try {
+      const response = await fetch(request);
+      if (response.ok && response.type === "basic") {
+        await putCacheBestEffort(request, response.clone());
+      } else if (response.status >= 500) {
+        const cached = await matchCacheBestEffort(request);
+        if (cached) return cached;
+      }
+      return response;
+    } catch {
+      const cached = await matchCacheBestEffort(request);
+      return cached || Response.error();
     }
-    return response;
   })());
 });

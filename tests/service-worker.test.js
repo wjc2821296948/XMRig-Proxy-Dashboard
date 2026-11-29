@@ -62,8 +62,8 @@ function createHarness(options = {}) {
     },
   };
   const cacheKeys = options.cacheKeys ?? [
-    `${CACHE_PREFIX}v1`,
-    `${CACHE_PREFIX}v2`,
+    `${CACHE_PREFIX}v4`,
+    `${CACHE_PREFIX}app-shell-v0`,
     "unrelated-cache",
   ];
   const caches = {
@@ -155,7 +155,7 @@ test("install precaches every existing app-shell asset, including i18n and netwo
   assert.ok(harness.calls.addAll.includes("./src/offline-snapshot.js"));
   assert.ok(harness.calls.addAll.includes("./index.html"));
   assert.equal(harness.flags.skipWaiting, true);
-  assert.ok(harness.calls.open.every(name => name === `${CACHE_PREFIX}v4`));
+  assert.ok(harness.calls.open.every(name => name === `${CACHE_PREFIX}app-shell-v1`));
   assert.ok(harness.calls.addAll.includes("./icons/pwa-192.png"));
   assert.ok(harness.calls.addAll.includes("./icons/pwa-512.png"));
   assert.ok(harness.calls.addAll.includes("./icons/apple-touch-icon-180.png"));
@@ -165,6 +165,23 @@ test("installation fails rather than activating a partial app shell", async () =
   const harness = createHarness({ addAllError: new Error("missing app-shell asset") });
   await assert.rejects(harness.runLifecycle("install"), /missing app-shell asset/);
   assert.equal(harness.flags.skipWaiting, false);
+});
+
+test("successful online navigation refreshes the cached index document", async () => {
+  const networkResponse = makeResponse("fresh-index");
+  const harness = createHarness({ fetch: async () => networkResponse });
+  const request = {
+    method: "GET",
+    mode: "navigate",
+    url: new URL("./", SCOPE).href,
+  };
+
+  const result = await harness.runFetch(request);
+
+  assert.equal(result.intercepted, true);
+  assert.equal(result.response, networkResponse);
+  assert.equal(harness.calls.put.length, 1);
+  assert.equal(harness.entries.get(new URL("./index.html", SCOPE).href).body, "fresh-index");
 });
 
 test("offline navigation falls back to the cached index document", async () => {
@@ -256,6 +273,66 @@ test("an app-shell cache miss fetches from the network and stores a successful r
   assert.ok(harness.entries.has(request.url));
 });
 
+test("app-shell requests refresh cached files from the network while online", async () => {
+  const cachedResponse = makeResponse("stale-main");
+  const networkResponse = makeResponse("fresh-main");
+  const harness = createHarness({ fetch: async () => networkResponse });
+  const request = {
+    method: "GET",
+    mode: "cors",
+    url: new URL("./src/main.js", SCOPE).href,
+  };
+  harness.entries.set(request.url, cachedResponse);
+
+  const result = await harness.runFetch(request);
+
+  assert.equal(result.intercepted, true);
+  assert.equal(result.response, networkResponse);
+  assert.equal(harness.calls.fetch.length, 1);
+  assert.equal(harness.calls.match.length, 0);
+  assert.equal(harness.calls.put.length, 1);
+  assert.equal(harness.entries.get(request.url).body, "fresh-main");
+});
+
+test("app-shell requests use the cached file when the network is unavailable", async () => {
+  const cachedResponse = makeResponse("cached-main");
+  const harness = createHarness({ fetchError: new Error("offline") });
+  const request = {
+    method: "GET",
+    mode: "cors",
+    url: new URL("./src/main.js", SCOPE).href,
+  };
+  harness.entries.set(request.url, cachedResponse);
+
+  const result = await harness.runFetch(request);
+
+  assert.equal(result.intercepted, true);
+  assert.equal(result.response, cachedResponse);
+  assert.equal(harness.calls.fetch.length, 1);
+  assert.equal(harness.calls.match.length, 1);
+  assert.equal(harness.calls.put.length, 0);
+});
+
+test("app-shell requests fall back to cache on server-side 5xx responses", async () => {
+  const cachedResponse = makeResponse("cached-main");
+  const harness = createHarness({
+    fetch: async () => makeResponse("server-error", { ok: false, status: 503 }),
+  });
+  const request = {
+    method: "GET",
+    mode: "cors",
+    url: new URL("./src/main.js", SCOPE).href,
+  };
+  harness.entries.set(request.url, cachedResponse);
+
+  const result = await harness.runFetch(request);
+
+  assert.equal(result.response, cachedResponse);
+  assert.equal(harness.calls.fetch.length, 1);
+  assert.equal(harness.calls.match.length, 1);
+  assert.equal(harness.calls.put.length, 0);
+});
+
 test("CacheStorage read failures behave like misses and do not block network access", async () => {
   const networkResponse = makeResponse("network-after-cache-read-error");
   const harness = createHarness({
@@ -323,8 +400,8 @@ test("activation deletes only obsolete dashboard shell caches and claims clients
   await harness.runLifecycle("activate");
 
   assert.deepEqual(harness.calls.deleted, [
-    `${CACHE_PREFIX}v1`,
-    `${CACHE_PREFIX}v2`,
+    `${CACHE_PREFIX}v4`,
+    `${CACHE_PREFIX}app-shell-v0`,
   ]);
   assert.equal(harness.flags.claimed, true);
 });

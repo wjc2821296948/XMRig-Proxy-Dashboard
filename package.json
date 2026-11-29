@@ -32,14 +32,14 @@
     "xmrig-proxy-dashboard": "bin/server.js"
   },
   "scripts": {
-    "start": "xmrig-proxy-dashboard",
-    "serve": "xmrig-proxy-dashboard",
+    "start": "node bin/server.js",
+    "serve": "node bin/server.js",
     "test": "node --test"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   }
 }
