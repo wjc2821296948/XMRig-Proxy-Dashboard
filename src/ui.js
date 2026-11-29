@@ -31,15 +31,48 @@ function ensureToastContainer() {
 }
 
 /**
+ * Supported toast types — the single source of truth for the toast vocabulary.
+ * Every `type` argument must resolve to one of these keys, and each key must
+ * have a matching `.toast-<type>` rule in styles.css.
+ * @type {ReadonlySet<string>}
+ */
+export const TOAST_TYPES = new Set(["info", "success", "error", "warning"]);
+
+/**
+ * Legacy aliases kept for backwards compatibility. Early call sites passed
+ * `"warn"` before the vocabulary was finalized; without this mapping they
+ * would emit a `.toast-warn` class that has no CSS rule, leaving the toast
+ * unstyled (no background or text color).
+ * @type {ReadonlyMap<string, string>}
+ */
+const TOAST_TYPE_ALIASES = new Map([["warn", "warning"]]);
+
+/**
+ * Resolve a caller-supplied toast type to the supported vocabulary.
+ *
+ * @param {string} [type] Requested toast type; may be missing, an alias,
+ *                       or an unsupported value.
+ * @returns {"info"|"success"|"error"|"warning"} A type that is guaranteed
+ *          to have a matching `.toast-<type>` rule in styles.css.
+ */
+export function normalizeToastType(type) {
+  if (typeof type !== "string") return "info";
+  const resolved = TOAST_TYPE_ALIASES.get(type) || type;
+  return TOAST_TYPES.has(resolved) ? resolved : "info";
+}
+
+/**
  * Show a toast notification.
  * @param {string} message
- * @param {"info"|"success"|"error"|"warning"} type
+ * @param {"info"|"success"|"error"|"warning"} type Legacy aliases (e.g.
+ *        `"warn"`) and unsupported values are normalized by
+ *        {@link normalizeToastType}.
  * @param {number} durationMs
  */
 export async function showToast(message, type = "info", durationMs = 3000) {
   await ensureToastContainer();
   const toast = document.createElement("div");
-  toast.className = `toast toast-${type}`;
+  toast.className = `toast toast-${normalizeToastType(type)}`;
   setLocalizedText(toast, message);
   toastContainer.appendChild(toast);
   // Force reflow for animation

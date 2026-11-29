@@ -324,7 +324,7 @@ function setRibbonConnectState(state) {
  */
 function markDisconnected({ clearWriteAccess: shouldClear = false } = {}) {
   if (shouldClear && !clearWriteAccess()) {
-    showToast("无法保存写入权限状态：浏览器存储不可用", "warn");
+    showToast("无法保存写入权限状态：浏览器存储不可用", "warning");
   }
   setRibbonConnectState("disconnected");
   // Only repaint the alt row when the persisted flag actually changed;
@@ -345,10 +345,10 @@ function markDisconnected({ clearWriteAccess: shouldClear = false } = {}) {
  */
 function applyProbeResult(state, showUnknownToast = true) {
   if (!saveWriteAccess(state === "unrestricted")) {
-    showToast("无法保存 Proxy 权限状态：浏览器存储不可用，刷新后可能需要重新检测", "warn");
+    showToast("无法保存 Proxy 权限状态：浏览器存储不可用，刷新后可能需要重新检测", "warning");
   }
   if (state === "unknown" && showUnknownToast) {
-    showToast("无法确认 Proxy 写入权限，配置模式已禁用（请检查网络或 CORS）", "warn");
+    showToast("无法确认 Proxy 写入权限，配置模式已禁用（请检查网络或 CORS）", "warning");
   }
 }
 
@@ -871,7 +871,7 @@ async function showAdvancedHistoryChart(samples, fallbackNodes) {
     button.setAttribute("aria-pressed", "false");
     button.textContent = "重试交互式图表";
     status.textContent = "增强图表加载失败，已恢复轻量图表。";
-    showToast("交互式图表加载失败，默认图表仍可使用", "warn");
+    showToast("交互式图表加载失败，默认图表仍可使用", "warning");
   } finally {
     if (advancedHistoryChartMountController === mountController) {
       advancedHistoryChartMountController = null;
@@ -1623,7 +1623,7 @@ function openSettingsModal(selectedProfileId = null) {
         return;
       }
       if (lookup.status === "not-found") {
-        showToast("该 Proxy 配置已不存在，请刷新配置列表后重试", "warn");
+        showToast("该 Proxy 配置已不存在，请刷新配置列表后重试", "warning");
         return;
       }
       const profile = setActiveProfile(requestedId);
@@ -1644,7 +1644,7 @@ function openSettingsModal(selectedProfileId = null) {
       const profile = loadProfiles().find(item => item.id === id);
       if (!profile) return;
       if (loadProfiles().length <= 1) {
-        showToast("至少保留一个 Proxy 配置", "warn");
+        showToast("至少保留一个 Proxy 配置", "warning");
         return;
       }
       if (!confirm(translateUiText("确定删除「" + profile.name + "」？"))) return;
@@ -2058,7 +2058,7 @@ async function init() {
   // Load saved config
   const cfg = loadConfig();
   if (consumeConfigCleanupWarning()) {
-    showToast("发现损坏的连接配置，但浏览器阻止清理；请清理此站点的浏览数据后重试", "warn");
+    showToast("发现损坏的连接配置，但浏览器阻止清理；请清理此站点的浏览数据后重试", "warning");
     disposeAdvancedHistoryChart();
   }
   if (cfg) {

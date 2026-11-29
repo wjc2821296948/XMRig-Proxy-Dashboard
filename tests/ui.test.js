@@ -1,11 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   formatBytes,
   formatHashrate,
   formatNumber,
   formatUptime,
+  TOAST_TYPES,
+  normalizeToastType,
 } from "../src/ui.js";
 import { escapeHtml } from "../src/escape-html.js";
 
@@ -33,6 +38,30 @@ test("number formatting inserts thousands separators", () => {
   assert.equal(formatNumber(0), "0");
   assert.equal(formatNumber(999), "999");
   assert.equal(formatNumber(1234567), "1,234,567");
+});
+
+test("normalizeToastType resolves legacy aliases and rejects unknown types", () => {
+  for (const type of TOAST_TYPES) {
+    assert.equal(normalizeToastType(type), type, `supported type ${type} must pass through`);
+  }
+
+  // Legacy alias used by early call sites before the vocabulary was finalized.
+  assert.equal(normalizeToastType("warn"), "warning");
+
+  // Unsupported, partial, and non-string inputs fall back to a styled type
+  // instead of emitting a class with no matching CSS rule.
+  for (const input of ["critical", "warnings", "", undefined, null, 42, {}]) {
+    assert.equal(normalizeToastType(input), "info", `unsupported ${String(input)} must fall back to info`);
+  }
+});
+
+test("toast vocabulary matches the styles defined in styles.css", () => {
+  const root = dirname(dirname(fileURLToPath(import.meta.url)));
+  const css = readFileSync(join(root, "styles.css"), "utf8");
+
+  for (const type of TOAST_TYPES) {
+    assert.match(css, new RegExp(`\\.toast-${type}\\b`), `styles.css must define .toast-${type}`);
+  }
 });
 
 test("toast notifications announce status and have a removal fallback", async () => {
@@ -80,6 +109,10 @@ test("toast notifications announce status and have a removal fallback", async ()
     assert.equal(container.attributes["aria-atomic"], "true");
     assert.equal(container.children.length, 0);
     assert.equal(nodes.some(node => node.className === "toast toast-info" && node.removed), true);
+
+    // A legacy alias resolves to the styled class, not the raw input.
+    await showToast("legacy alias", "warn", 0);
+    assert.equal(nodes.some(node => node.className === "toast toast-warning"), true);
   } finally {
     globalThis.document = originalDocument;
     globalThis.requestAnimationFrame = originalAnimationFrame;
