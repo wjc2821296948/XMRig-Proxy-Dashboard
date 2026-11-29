@@ -28,9 +28,14 @@ steps:
     shell: bash
     env:
       ISSUE_NUMBER: ${{ inputs.issue_number }}
+      AI_REVIEW_AUTO_FIX_MODEL: ${{ vars.AI_REVIEW_AUTO_FIX_MODEL }}
     run: |
       if [[ ! "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
         echo "::error::issue_number must be a positive integer (received an invalid value)."
+        exit 1
+      fi
+      if [[ "$AI_REVIEW_AUTO_FIX_MODEL" != openai/* ]]; then
+        echo "::error::Repository variable AI_REVIEW_AUTO_FIX_MODEL must be set to an OpenAI-compatible model ID (for example, openai/step-5)."
         exit 1
       fi
 
@@ -39,10 +44,11 @@ permissions:
   issues: read
   pull-requests: read
 
+# Use one required repository variable for both Pi execution and generated run metadata.
 engine:
   id: pi
   version: "1.3.0"
-  model: openai/glm-5.3-flash
+  model: ${{ vars.AI_REVIEW_AUTO_FIX_MODEL }}
   model-provider: openai
   config: |
     {
@@ -51,7 +57,7 @@ engine:
       }
     }
   env:
-    GH_AW_PI_MODEL: ${{ vars.AI_REVIEW_AUTO_FIX_MODEL || 'openai/glm-5.3-flash' }}
+    GH_AW_PI_MODEL: ${{ vars.AI_REVIEW_AUTO_FIX_MODEL }}
     OPENAI_BASE_URL: "https://litellm.lrate.top/v1"
     OPENAI_API_KEY: ${{ secrets.LITELLM_API_KEY }}
 
