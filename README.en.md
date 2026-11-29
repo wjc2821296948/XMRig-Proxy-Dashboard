@@ -168,18 +168,63 @@ The dashboard can evaluate minimum hashrate, minimum active miners, and maximum 
 
 ```
 xmrig-proxy-dashboard/
-├── index.html          # Entry HTML
-├── styles.css          # Complete styles (CSS vars, responsive, animations)
-├── panel.png           # Preview image
-├── README.md           # Chinese version
-├── README.en.md        # English version (this file)
-├── CLAUDE.md           # Project memory (for AI collaboration)
-├── .gitignore
-└── src/
-    ├── main.js         # App entry, state machine, event bindings
-    ├── api.js          # Unified API wrapper (auth, timeout, error normalization)
-    ├── storage.js      # Config storage abstraction (localStorage / sessionStorage)
-    └── ui.js           # UI components (Skeleton, Toast, render utilities)
+├── index.html              # Entry HTML (1 classic script + 5 ES module scripts)
+├── styles.css              # Complete styles (CSS variables, responsive layout, animations)
+├── panel.png               # Dashboard preview image
+├── social-preview.png      # Social sharing preview image
+├── manifest.webmanifest    # PWA installation manifest
+├── service-worker.js       # Service Worker (offline app-shell caching)
+├── _headers                # Security response headers for Cloudflare Pages / static hosting
+├── package.json            # Zero-dependency npm package and static-server scripts
+├── README.md               # Chinese documentation
+├── README.en.md            # English documentation (this file)
+├── CLAUDE.md               # Project architecture and AI collaboration notes
+├── LICENSE                 # Project license
+├── CODE_OF_CONDUCT.md      # Community code of conduct
+├── CONTRIBUTING.md         # Chinese contribution guide
+├── CONTRIBUTING_en.md      # English contribution guide
+├── SECURITY.md             # Chinese security policy
+├── SECURITY_en.md          # English security policy
+├── CODEOWNERS              # Repository code ownership rules
+├── .gitattributes          # Git text and diff attributes
+├── .gitignore              # Git ignore rules
+├── .pr_agent.toml          # PR Agent configuration
+├── .github/                # GitHub Actions workflows and issue templates
+├── bin/
+│   └── server.js           # Zero-dependency static server (npm start / npm serve)
+├── docs/
+│   ├── local-alerts.md     # Guide to local alert rules and notifications
+│   └── ai-browser-qa.md    # Browser-based QA notes
+├── icons/                  # PWA application icons
+├── src/                    # 25 ES modules
+│   ├── main.js                    # App entry, state machine, event bindings, render orchestration
+│   ├── api.js                     # Unified API requests (auth, timeout, error normalization)
+│   ├── storage.js                 # Config and profile storage (localStorage / sessionStorage)
+│   ├── status.js                  # Status classification state machine
+│   ├── ui.js                      # UI components (Skeleton, Toast, formatting utilities)
+│   ├── escape-html.js             # HTML escaping utility
+│   ├── i18n.js                    # Locale normalization and translation lookup
+│   ├── i18n-ui.js                 # UI copy translations (Chinese to English)
+│   ├── locale-bootstrap.js        # Synchronous locale detection before first paint (classic script)
+│   ├── theme-color.js             # Sync browser theme-color with the active theme
+│   ├── keyboard-shortcuts.js      # Keyboard shortcuts (R to refresh)
+│   ├── network-status.js          # Browser offline-status banner
+│   ├── visible-polling.js         # Schedule auto-refresh only while the page is visible
+│   ├── visibility-refresh.js      # Refresh once when the tab returns to the foreground
+│   ├── manual-refresh.js          # Manual refresh button and status announcement
+│   ├── load-average.js            # Defensive load-average formatting
+│   ├── metrics-history.js         # Session hashrate / worker history (up to 30 samples)
+│   ├── offline-snapshot.js        # Local cache of the latest successful snapshot (7 days)
+│   ├── snapshot-export.js         # Export metrics without URLs or Tokens
+│   ├── alert-rules.js             # Pure local alert-condition evaluation
+│   ├── alert-preferences.js       # Persist local alert thresholds and preferences
+│   ├── alert-notifications.js     # Browser notification permissions and delivery
+│   ├── advanced-history-chart.js  # On-demand interactive history chart (uPlot)
+│   ├── background-upload-guard.js # Discard stale background image-processing results
+│   └── public-assets.js           # Static-server public asset allowlist
+├── tests/                  # Tests using Node.js built-in test runner (npm test)
+└── vendor/
+    └── uplot/              # Locally bundled uPlot 1.6.32 (MIT)
 ```
 
 ---

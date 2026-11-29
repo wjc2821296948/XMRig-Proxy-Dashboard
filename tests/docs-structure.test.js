@@ -41,6 +41,7 @@ const SRC_MODULES = readdirSync(join(root, "src"))
 test("project documentation lists every src/ ES module", () => {
   const claudeArchitecture = fencedBlockAfterHeading(read("CLAUDE.md"), /^## [^\n]*项目架构/m);
   const readmeStructure = fencedBlockAfterHeading(read("README.md"), /^## [^\n]*项目结构/m);
+  const readmeEnglishStructure = fencedBlockAfterHeading(read("README.en.md"), /^## [^\n]*Project Structure/m);
 
   for (const module of SRC_MODULES) {
     assert.ok(
@@ -50,6 +51,10 @@ test("project documentation lists every src/ ES module", () => {
     assert.ok(
       readmeStructure.includes(module),
       `README.md project structure is missing src/${module}`,
+    );
+    assert.ok(
+      readmeEnglishStructure.includes(module),
+      `README.en.md project structure is missing src/${module}`,
     );
   }
 });
@@ -64,8 +69,9 @@ test("project documentation no longer describes the app as a four-module project
 
 test("README project structure documents the deployable top-level surface", () => {
   const readmeStructure = fencedBlockAfterHeading(read("README.md"), /^## [^\n]*项目结构/m);
+  const readmeEnglishStructure = fencedBlockAfterHeading(read("README.en.md"), /^## [^\n]*Project Structure/m);
 
-  for (const entry of [
+  const requiredEntries = [
     "index.html",
     "styles.css",
     "service-worker.js",
@@ -78,10 +84,16 @@ test("README project structure documents the deployable top-level surface", () =
     "tests/",
     "vendor/",
     "src/",
-  ]) {
+  ];
+
+  for (const entry of requiredEntries) {
     assert.ok(
       readmeStructure.includes(entry),
       `README.md project structure is missing ${entry}`,
+    );
+    assert.ok(
+      readmeEnglishStructure.includes(entry),
+      `README.en.md project structure is missing ${entry}`,
     );
   }
 });
