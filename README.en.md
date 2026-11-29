@@ -48,6 +48,14 @@ python3 -m http.server 8000
 # Visit http://localhost:8000
 ```
 
+From a Git checkout, you can also start the bundled server directly (Node.js 22 or later is required):
+
+```bash
+npm start
+# or
+npm run serve
+```
+
 You can also use the built-in server included in the npm package below.
 
 ### Install as a PWA and use offline
@@ -64,6 +72,8 @@ Install the complete Dashboard package from GitHub Packages:
 npm config set @wjc2821296948:registry=https://npm.pkg.github.com
 npm install @wjc2821296948/xmrig-proxy-dashboard
 ```
+
+The bundled server requires **Node.js 22 or later**.
 
 If your GitHub Packages access requires authentication, log in with a GitHub Token that has package read access:
 

@@ -48,6 +48,14 @@ python3 -m http.server 8000
 # 浏览器访问 http://localhost:8000
 ```
 
+也可以直接在 Git 检出的项目目录中启动内置服务器（需要 Node.js 22 或更高版本）：
+
+```bash
+npm start
+# 或
+npm run serve
+```
+
 也可以使用下方提供的 npm 包内置服务器。
 
 ### PWA 安装与离线使用
@@ -64,6 +72,8 @@ python3 -m http.server 8000
 npm config set @wjc2821296948:registry=https://npm.pkg.github.com
 npm install @wjc2821296948/xmrig-proxy-dashboard
 ```
+
+内置服务器要求 **Node.js 22 或更高版本**。
 
 如果你的 GitHub Packages 访问需要认证，请先使用具有 package read 权限的 GitHub Token 登录 npm registry：
 

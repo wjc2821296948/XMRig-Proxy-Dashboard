@@ -264,3 +264,46 @@ test("static server restricts public assets and serves a startup snapshot", { ti
   assert.match(unsupportedMethodResponse.headers.get("content-type"), /^text\/plain; charset=utf-8$/);
   assert.equal(await unsupportedMethodResponse.text(), "Method Not Allowed");
 });
+
+test("npm start and npm run serve start the server from a clean source checkout", { timeout: 30000 }, async t => {
+  for (const script of ["start", "serve"]) {
+    await t.test(`npm run ${script}`, { timeout: 15000 }, async t => {
+      const port = await getUnusedPort();
+      const child = spawn("npm", ["run", script], {
+        cwd: root,
+        env: { ...process.env, HOST: "127.0.0.1", PORT: String(port) },
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32",
+      });
+      let output = "";
+      child.stdout.setEncoding("utf8").on("data", chunk => { output += chunk; });
+      child.stderr.setEncoding("utf8").on("data", chunk => { output += chunk; });
+
+      t.after(async () => {
+        if (child.exitCode === null && child.signalCode === null) {
+          if (process.platform === "win32") child.kill("SIGTERM");
+          else process.kill(-child.pid, "SIGTERM");
+          await new Promise(resolve => {
+            if (child.exitCode !== null || child.signalCode !== null) return resolve();
+            child.once("exit", resolve);
+          });
+        }
+      });
+
+      let response;
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        if (child.exitCode !== null) break;
+        try {
+          response = await fetch(`http://127.0.0.1:${port}/`);
+          if (response.ok) break;
+        } catch {
+          // The npm script or server may still be starting.
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+
+      assert.ok(response?.ok, `npm run ${script} did not start the server. Output:\n${output}`);
+      assert.match(await response.text(), /XMRig Proxy Dashboard/);
+    });
+  }
+});

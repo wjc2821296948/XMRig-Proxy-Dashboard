@@ -5,6 +5,11 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { PUBLIC_ASSET_PATHS, matchesAllowlistedPath } from "../src/public-assets.js";
 
+// Keep this suite focused on repository-wide static/security contracts and
+// cross-file wiring. Runtime behavior belongs in focused tests that exercise
+// the exported modules or launch the real server, rather than matching source
+// literals already covered by those tests.
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const read = relativePath =>
@@ -400,6 +405,12 @@ test("custom background setting is persisted locally and restored at startup", (
 });
 
 
+test("network status delegates its offline notice to the centralized i18n key", () => {
+  const source = read("src/network-status.js");
+  assert.match(source, /import\s+\{\s*translate\s*\}\s+from\s+["']\.\/i18n\.js["']/);
+  assert.match(source, /banner\.textContent\s*=\s*translate\(["']network\.offline["']\)/);
+});
+
 test("PWA manifest is installable and the service worker only caches the app shell", () => {
   const manifest = JSON.parse(read("manifest.webmanifest"));
   const worker = read("service-worker.js");
@@ -431,13 +442,6 @@ test("PWA manifest is installable and the service worker only caches the app she
   assert.match(main, /saveOfflineSnapshot/);
 });
 
-test("browser offline notice uses the centralized localized message", () => {
-  const source = read("src/network-status.js");
-  assert.match(source, /import\s+\{\s*translate\s*\}\s+from\s+["']\.\/i18n\.js["']/);
-  assert.match(source, /banner\.textContent\s*=\s*translate\(["']network\.offline["']\)/);
-  assert.doesNotMatch(source, /Network connection lost|Dashboard data will refresh|Network connection restored/);
-});
-
 test("profile transfer UI warns about tokens and processes files locally", () => {
   const source = read("src/main.js");
   assert.match(source, /id="exportProfiles"/);
@@ -462,24 +466,6 @@ test("profile import refresh replaces the modal synchronously and requires fallb
   assert.ok(source.includes("importProfiles(bundle.profiles, { allowActiveProfileFallback: true })"));
   assert.ok(source.includes("已按你的确认自动选择第一个可用配置"));
 });
-
-test("profile export measures the generated JSON in UTF-8 bytes", () => {
-  const source = read("src/main.js");
-  const storage = read("src/storage.js");
-  assert.ok(source.includes("new TextEncoder().encode(json).byteLength"));
-  assert.ok(storage.includes("utf8ByteLength(JSON.stringify(bundle, null, 2))"));
-  assert.ok(storage.includes("utf8ByteLength(raw) > MAX_PROFILE_BUNDLE_BYTES"));
-});
-
-
-test("profile transfer blocks control characters and restores configs through the safe helper", () => {
-  const source = read("src/main.js");
-  const storage = read("src/storage.js");
-  assert.ok(source.includes("配置名称和 Token 不能包含控制字符"));
-  assert.ok(storage.includes("entry.key === CONFIG_KEY"));
-  assert.ok(storage.includes("restoreStoredConfigEntry(entry.kind, entry.value)"));
-});
-
 
 test("initial connection form rejects control characters in access tokens", () => {
   const source = read("src/main.js");
@@ -558,13 +544,6 @@ test("interactive history chart initializes after insertion and restores the clo
   assert.doesNotMatch(chart, /measuredWidth > 0 \? measuredWidth : 280/);
   assert.doesNotMatch(chart, /getBoundingClientRect\(\)\.width \|\| 720/);
 });
-test("status classification only lives in status.js", () => {
-  const ui = read("src/ui.js");
-  const status = read("src/status.js");
-  assert.doesNotMatch(ui, /export function getStatusInfo/);
-  assert.match(status, /export function getStatusInfo/);
-});
-
 test("renderDashboard escapes unvalidated API-derived metric interpolations", () => {
   const main = read("src/main.js");
 
