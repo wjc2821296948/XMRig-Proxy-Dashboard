@@ -333,11 +333,10 @@ test("app-shell requests fall back to cache on server-side 5xx responses", async
   assert.equal(harness.calls.put.length, 0);
 });
 
-test("CacheStorage read failures behave like misses and do not block network access", async () => {
-  const networkResponse = makeResponse("network-after-cache-read-error");
+test("CacheStorage read failures do not break offline requests", async () => {
   const harness = createHarness({
     matchError: new Error("CacheStorage read denied"),
-    fetch: async () => networkResponse,
+    fetchError: new Error("offline"),
   });
   const result = await harness.runFetch({
     method: "GET",
@@ -345,8 +344,9 @@ test("CacheStorage read failures behave like misses and do not block network acc
     url: new URL("./src/main.js", SCOPE).href,
   });
 
-  assert.equal(result.response, networkResponse);
+  assert.equal(result.response, RESPONSE_ERROR);
   assert.equal(harness.calls.fetch.length, 1);
+  assert.equal(harness.calls.match.length, 1);
 });
 
 test("CacheStorage write failures do not discard successful network responses", async () => {
