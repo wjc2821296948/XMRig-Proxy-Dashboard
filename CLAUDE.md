@@ -147,7 +147,12 @@ export function getConfig()    // 响应式获取最新配置
 - `showToast(msg, type, duration)` — 非阻塞通知
 - `renderSkeleton(container, count)` — 首屏占位动画
 - `formatHashrate/formatBytes/formatUptime/formatNumber` — 纯函数，易测试
-- `getStatusInfo(miners)` — 状态分级逻辑复用
+- 负责 UI 组件与展示格式化；不负责矿工在线状态的业务分类。
+
+### `src/status.js`
+- **状态分类唯一实现**：`getStatusInfo(data, tracker)` 根据 `/1/summary` 数据和状态跟踪器计算 `在线`、`预警`、`离线`、`等待中`、`重启中`。
+- `createStatusTracker()` 创建每个 Proxy 实例对应的时间状态；`resetStatusTracker(tracker)` 重置跟踪状态。
+- 状态判断包含近期矿工峰值、零矿工宽限期、重启识别、恢复采样及份额接受率；不要在 `ui.js` 或其他模块复制一套状态分类逻辑。
 
 ### `src/main.js`
 - **状态机**：`init → loadConfig → (config? fetchAndRender : renderConnectForm)`
