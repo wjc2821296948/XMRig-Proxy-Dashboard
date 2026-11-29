@@ -1,11 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   formatBytes,
   formatHashrate,
   formatNumber,
   formatUptime,
+  TOAST_TYPES,
+  normalizeToastType,
 } from "../src/ui.js";
 import { escapeHtml } from "../src/escape-html.js";
 
@@ -33,6 +38,55 @@ test("number formatting inserts thousands separators", () => {
   assert.equal(formatNumber(0), "0");
   assert.equal(formatNumber(999), "999");
   assert.equal(formatNumber(1234567), "1,234,567");
+});
+
+test("normalizeToastType resolves legacy aliases and rejects unknown types", () => {
+  assert.equal(Object.isFrozen(TOAST_TYPES), true, "exported toast vocabulary must be immutable");
+  assert.throws(() => TOAST_TYPES.push("critical"), TypeError);
+
+  for (const type of TOAST_TYPES) {
+    assert.equal(normalizeToastType(type), type, `supported type ${type} must pass through`);
+  }
+
+  // Legacy alias used by early call sites before the vocabulary was finalized.
+  assert.equal(normalizeToastType("warn"), "warning");
+  assert.equal(normalizeToastType("critical"), "info", "unsupported values must not enter the private lookup set");
+
+  // Unsupported, partial, and non-string inputs fall back to a styled type
+  // instead of emitting a class with no matching CSS rule.
+  for (const input of ["critical", "warnings", "", undefined, null, 42, {}]) {
+    assert.equal(normalizeToastType(input), "info", `unsupported ${String(input)} must fall back to info`);
+  }
+});
+
+function hasToastSelectorRule(css, type) {
+  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const escapedType = type.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const selectorPattern = new RegExp(
+    `(^|[^\\w-])\\.toast-${escapedType}(?![\\w-])(?=[\\s.:#\\[>+~,{])[^{}]*\\{`,
+    "m",
+  );
+  return selectorPattern.test(withoutComments);
+}
+
+test("toast vocabulary matches the styles defined in styles.css", () => {
+  const root = dirname(dirname(fileURLToPath(import.meta.url)));
+  const css = readFileSync(join(root, "styles.css"), "utf8");
+
+  for (const type of TOAST_TYPES) {
+    assert.equal(
+      hasToastSelectorRule(css, type),
+      true,
+      `styles.css must define an actual .toast-${type} selector rule`,
+    );
+  }
+});
+
+test("toast CSS guard rejects prefix classes and commented-out rules", () => {
+  assert.equal(hasToastSelectorRule(".toast-warning { color: red; }", "warning"), true);
+  assert.equal(hasToastSelectorRule(".toast-warning:hover { color: red; }", "warning"), true);
+  assert.equal(hasToastSelectorRule(".toast-warning-large { color: red; }", "warning"), false);
+  assert.equal(hasToastSelectorRule("/* .toast-warning { color: red; } */", "warning"), false);
 });
 
 test("toast notifications announce status and have a removal fallback", async () => {
@@ -80,6 +134,10 @@ test("toast notifications announce status and have a removal fallback", async ()
     assert.equal(container.attributes["aria-atomic"], "true");
     assert.equal(container.children.length, 0);
     assert.equal(nodes.some(node => node.className === "toast toast-info" && node.removed), true);
+
+    // A legacy alias resolves to the styled class, not the raw input.
+    await showToast("legacy alias", "warn", 0);
+    assert.equal(nodes.some(node => node.className === "toast toast-warning"), true);
   } finally {
     globalThis.document = originalDocument;
     globalThis.requestAnimationFrame = originalAnimationFrame;
