@@ -51,13 +51,13 @@ tools:
   cli-proxy: false
   edit: false
 
-max-turns: 10
+max-turns: 500
 # This LiteLLM/NVIDIA NIM route reports no prompt-cache tokens; allow one miss per turn.
 max-turn-cache-misses: 10
-# The first successful protocol test used 26.265 AIC; keep a bounded ~3.8x ceiling.
-max-ai-credits: 100
+# Allow a larger maintenance run while keeping a per-run credit ceiling.
+max-ai-credits: 10000
 max-tool-calls: 40
-timeout-minutes: 20
+timeout-minutes: 240
 ---
 
 # AI Maintenance Bootstrap — Read-only Smoke Test
