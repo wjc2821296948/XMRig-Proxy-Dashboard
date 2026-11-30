@@ -52,8 +52,8 @@ tools:
   edit: false
 
 max-turns: 500
-# This LiteLLM/NVIDIA NIM route reports no prompt-cache tokens; allow one miss per turn.
-max-turn-cache-misses: 10
+# This LiteLLM/NVIDIA NIM route reports no prompt-cache tokens; allow up to 200 consecutive misses.
+max-turn-cache-misses: 200
 # Allow a larger maintenance run while keeping a per-run credit ceiling.
 max-ai-credits: 10000
 max-tool-calls: 40
