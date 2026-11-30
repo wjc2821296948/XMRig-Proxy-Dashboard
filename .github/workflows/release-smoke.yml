@@ -1,6 +1,7 @@
 name: Release and deployment smoke
 
 on:
+  workflow_call:
   push:
     branches: ["**"]
   pull_request:

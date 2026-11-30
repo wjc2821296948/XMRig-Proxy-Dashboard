@@ -86,6 +86,26 @@ test('AI Auto Fix assigns PRs only from the optional trusted reporter input', ()
   assert.match(lock, /assignees.*inputs\.assignee/);
 });
 
+test('AI Auto Fix cannot edit the deployment HTTP server under bin/', () => {
+  const allowedFiles = parseFrontmatterSequence(source, 'allowed-files');
+  const compiledAllowedFiles = lock.split(/\r?\n/)
+    .filter((line) => line.includes('GH_AW_SAFE_OUTPUTS_CONFIG:') || line.includes('GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG:'))
+    .map((line) => {
+      const start = line.indexOf('allowed_files');
+      const end = line.indexOf(']', start);
+      assert.ok(start >= 0 && end > start, 'compiled safe-output allowed_files must exist');
+      return line.slice(start, end);
+    });
+
+  assert.ok(!allowedFiles.includes('bin/**'), 'the safe-output allowlist must exclude bin/**');
+  assert.match(source, /entire `bin\/\*\*` tree is intentionally excluded/);
+  assert.match(source, /`bin\/server\.js` is the deployable HTTP server/);
+  assert.ok(compiledAllowedFiles.length >= 2, 'compiled lock must contain both safe-output allowlists');
+  for (const files of compiledAllowedFiles) {
+    assert.ok(!files.includes('bin/**'), 'compiled safe-output allowlist must exclude bin/**');
+  }
+});
+
 test('AI Auto Fix safe output allowlist only accepts the dated run-scoped branch layout', () => {
   assert.match(source, /allowed-branches:\s*\n\s*- ai-auto-fix\/\*\/\*/);
   assert.match(lock, /allowed_branches.*ai-auto-fix\/\*\/\*/);
