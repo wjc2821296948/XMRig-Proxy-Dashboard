@@ -104,6 +104,30 @@ test("index does not load executable JavaScript from third-party URLs", () => {
   }
 });
 
+test("index does not open third-party connections that contradict the shipped CSP", () => {
+  const html = read("index.html");
+
+  // preconnect/dns-prefetch eagerly open sockets to third-party origins on
+  // every load. The shipped CSP is self-only for scripts, styles and fonts,
+  // and the project documents itself as a zero-dependency static panel, so a
+  // third-party hint can only disclose visitor metadata and contradict both.
+  assert.doesNotMatch(html, /\brel=["'](?:preconnect|dns-prefetch)["']/i);
+  const forbiddenOrigins = [
+    ["fonts.googleapis.com", /fonts\.googleapis\.com/],
+    ["fonts.gstatic.com", /fonts\.gstatic\.com/],
+  ];
+  for (const [origin, pattern] of forbiddenOrigins) {
+    assert.doesNotMatch(html, pattern, `index.html must not reference ${origin}`);
+  }
+
+  for (const [, href] of html.matchAll(/<link\b[^>]*\bhref=["']([^"']+)["'][^>]*>/gi)) {
+    assert.ok(
+      !/^https?:\/\//i.test(href),
+      `index.html must not reference a third-party origin: ${href}`,
+    );
+  }
+});
+
 test("all relative JavaScript imports resolve to files in the repository", () => {
   const srcDir = join(root, "src");
   const files = readdirSync(srcDir).filter(name => name.endsWith(".js"));
