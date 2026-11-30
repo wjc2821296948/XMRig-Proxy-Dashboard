@@ -282,12 +282,19 @@ function toggleTheme() {
  * Kept as a single helper so both `initTheme`, `toggleTheme`, and the
  * settings-modal save branch call the same source of truth.
  *
+ * The label goes through `setLocalizedText` — the same helper every other
+ * dynamic label in this file uses — so the ribbon already shows the active
+ * locale instead of relying on the MutationObserver repair pass that runs
+ * after a raw `textContent` assignment. This runs on every refresh, so a
+ * direct assignment would momentarily repaint the untranslated Chinese
+ * source string for English users.
+ *
  * @param {"dark"|"light"} theme
  */
 function syncViewModeBadgeText(_theme) {
   const label = document.getElementById("viewModeBadgeText");
   if (!label) return;
-  label.textContent = "只读视图";
+  setLocalizedText(label, "只读视图");
 }
 
 /**

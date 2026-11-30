@@ -220,6 +220,29 @@ test("system theme preference follows operating-system appearance changes", () =
   assert.match(main, /<option value="system"/);
 });
 
+test("read-only ribbon label is rendered through the shared localization pipeline", () => {
+  const main = read("src/main.js");
+  const helperStart = main.indexOf("function syncViewModeBadgeText(");
+  const helperEnd = main.indexOf("\n}", helperStart);
+  assert.ok(helperStart >= 0, "syncViewModeBadgeText must exist in src/main.js");
+  assert.ok(helperEnd > helperStart, "syncViewModeBadgeText must be a closed function");
+  const helper = main.slice(helperStart, helperEnd);
+
+  // This helper runs on every render and every theme change, so assigning the
+  // raw Chinese source string would repaint the untranslated label for
+  // English users between the render and the asynchronous observer repair.
+  assert.match(
+    helper,
+    /setLocalizedText\(label, "只读视图"\)/,
+    "the view-mode ribbon label must go through setLocalizedText",
+  );
+  assert.doesNotMatch(
+    helper,
+    /label\.textContent\s*=/,
+    "assigning the raw label string bypasses the locale pipeline",
+  );
+});
+
 test("every static-server allowlist entry exists in this checkout", () => {
   assert.ok(PUBLIC_ASSET_PATHS.length > 0, "public asset allowlist must not be empty");
 
