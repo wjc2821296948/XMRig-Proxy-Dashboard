@@ -669,3 +669,41 @@ test("CSP directives stay aligned across meta, Cloudflare Pages, and CLI respons
   assert.match(pagesCsp, /frame-ancestors 'none'/);
   assert.doesNotMatch(metaCsp, /frame-ancestors/);
 });
+
+test("cleartext connect-src policy is documented with its token-exposure tradeoff", () => {
+  const html = read("index.html");
+  const readme = read("README.md");
+
+  const metaMatch = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
+  assert.ok(metaMatch, "index.html must declare a meta CSP");
+
+  const connectSrc = metaMatch[1]
+    .split(";")
+    .map(directive => directive.trim())
+    .find(directive => directive.startsWith("connect-src"));
+  assert.ok(connectSrc, "index.html must declare a connect-src directive");
+
+  // The shipped policy intentionally keeps cleartext http: origins so the
+  // browser can reach LAN XMRig Proxy deployments that only speak plain HTTP.
+  // That choice is what puts the Bearer token on the wire unencrypted, so it
+  // must stay visible in the user-facing security notes: quoting the directive
+  // verbatim keeps the documentation honest whenever the policy is tightened,
+  // and the cleartext consequence plus a usable mitigation must be stated.
+  const securityNotes = readme.slice(readme.search(/^## .*安全说明/m));
+  assert.ok(securityNotes.startsWith("##"), "README.md must keep its security-notes section");
+
+  assert.ok(
+    securityNotes.includes(connectSrc),
+    `README.md security notes must document the shipped "${connectSrc}" directive`,
+  );
+  assert.match(
+    securityNotes,
+    /明文/,
+    "README.md security notes must state the cleartext-transport consequence",
+  );
+  assert.match(
+    securityNotes,
+    /HTTPS|VPN|隧道/,
+    "README.md security notes must offer a mitigation for cleartext transport",
+  );
+});
