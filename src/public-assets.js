@@ -17,6 +17,7 @@ export const PUBLIC_ASSET_PATHS = Object.freeze([
   "panel.png",
   "src/api.js",
   "src/main.js",
+  "src/dashboard-bootstrap.js",
   "src/status.js",
   "src/storage.js",
   "src/theme-color.js",
