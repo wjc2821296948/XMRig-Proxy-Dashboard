@@ -294,19 +294,24 @@ test("dashboard delegates visibility refresh to the tested helper", () => {
   assert.ok(source.includes("refresh: fetchAndRender"));
 });
 
-test("startup does not restart polling after authentication clears the config", () => {
+test("main delegates saved-connection startup to the behavior-tested bootstrap module", () => {
   const source = read("src/main.js");
+  const bootstrap = read("src/dashboard-bootstrap.js");
+  const initStart = source.indexOf("async function init() {");
+  const initEnd = source.indexOf("\n}\n", initStart);
+  assert.ok(initStart >= 0 && initEnd > initStart, "main init function must exist");
+  const init = source.slice(initStart, initEnd);
+  const callStart = init.indexOf("await initializeDashboard({");
+  const callEnd = init.indexOf("\n  });", callStart);
+  assert.ok(callStart >= 0 && callEnd > callStart, "main init must call the startup orchestrator");
+  const bootstrapCall = init.slice(callStart, callEnd);
 
-  assert.match(
-    source,
-    /await fetchAndRender\(\);[\s\S]*?if \(getConfig\(\)\) startAutoRefresh\(\);/,
-    "startup should only start auto-refresh when a saved connection still exists",
-  );
-  assert.doesNotMatch(
-    source,
-    /fetchAndRender\(\)\.then\(\(\) => startAutoRefresh\(\)\)/,
-    "do not unconditionally restart polling after an auth failure",
-  );
+  assert.ok(source.includes('import { initializeDashboard } from "./dashboard-bootstrap.js";'));
+  for (const dependency of ["loadConfig", "consumeConfigCleanupWarning", "loadActiveProfileId", "renderCachedSummary", "renderSkeleton", "fetchAndRender", "getConfig", "startAutoRefresh", "renderConnectForm"]) {
+    assert.ok(bootstrapCall.includes(dependency), `main init must wire ${dependency} into the bootstrap`);
+  }
+  assert.ok(bootstrapCall.includes("dashboard: els.dashboard"));
+  assert.match(bootstrap, /const connected = Boolean\(getConfig\(\)\);[\s\S]*?if \(connected\) startAutoRefresh\(\);/);
 
   const reconnectStart = source.indexOf("const reconnectProfile = async profile =>");
   const reconnectEnd = source.indexOf('overlay.querySelector(".modal-close")', reconnectStart);
