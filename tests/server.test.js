@@ -41,6 +41,7 @@ test("static server restricts public assets and serves a startup snapshot", { ti
     "panel.png": "fake-png",
     "src/api.js": "export const api = true;",
     "src/main.js": "trusted-startup-module",
+    "src/dashboard-bootstrap.js": "export const initializeDashboard = true;",
     "src/status.js": "export const status = true;",
     "src/storage.js": "export const storage = true;",
     "src/theme-color.js": "trusted-theme-color-module",
