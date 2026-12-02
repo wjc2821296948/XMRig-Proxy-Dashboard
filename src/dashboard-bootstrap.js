@@ -13,6 +13,7 @@ export async function initializeDashboard({
   renderSkeleton,
   dashboard,
   fetchAndRender,
+  onFetchError,
   getConfig,
   startAutoRefresh,
   renderConnectForm,
@@ -28,10 +29,17 @@ export async function initializeDashboard({
   const profileId = loadActiveProfileId() || "current";
   if (!renderCachedSummary(profileId)) renderSkeleton(dashboard, 6);
 
-  await fetchAndRender();
+  try {
+    await fetchAndRender();
+  } catch (error) {
+    // fetchAndRender reports expected API failures itself. Keep this boundary
+    // for unexpected failures in rendering/error handling so startup can still
+    // finish and the saved connection can be retried by auto-refresh.
+    onFetchError(error);
+  }
 
-  // fetchAndRender handles errors internally. Authentication failures clear
-  // the saved connection, so polling must not restart after a failed login.
+  // Authentication failures clear the saved connection, so polling must not
+  // restart after a failed login. Unexpected failures leave it eligible to retry.
   const connected = Boolean(getConfig());
   if (connected) startAutoRefresh();
 

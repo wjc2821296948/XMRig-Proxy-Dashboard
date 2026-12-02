@@ -30,6 +30,7 @@ function createHarness(options = {}) {
         events.push("fetch-and-render");
         await options.afterFetch?.(result);
       },
+      onFetchError: error => events.push(`fetch-error:${error?.message || "unknown"}`),
       getConfig: () => { events.push("get-config"); return savedConfig; },
       startAutoRefresh: () => events.push("start-auto-refresh"),
       renderConnectForm: () => events.push("render-connect-form"),
@@ -105,6 +106,22 @@ test("startup does not restart polling when the initial fetch clears an invalid 
   assert.ok(harness.events.includes("fetch-and-render"));
   assert.ok(harness.events.indexOf("get-config") > harness.events.indexOf("fetch-and-render"));
   assert.equal(harness.events.includes("start-auto-refresh"), false);
+});
+
+test("startup reports unexpected fetch errors and keeps a saved connection eligible for retry", async () => {
+  const failure = new Error("Unexpected render failure");
+  const harness = createHarness({
+    afterFetch: () => { throw failure; },
+  });
+
+  const result = await harness.initialize();
+
+  // A transient internal failure does not invalidate saved credentials. Keep
+  // auto-refresh enabled so the next attempt can recover the dashboard.
+  assert.deepEqual(result, { status: "connected" });
+  assert.ok(harness.events.includes("fetch-and-render"));
+  assert.ok(harness.events.includes("fetch-error:Unexpected render failure"));
+  assert.ok(harness.events.includes("start-auto-refresh"));
 });
 
 test("startup handles the saved-config cleanup warning before choosing the connection view", async () => {

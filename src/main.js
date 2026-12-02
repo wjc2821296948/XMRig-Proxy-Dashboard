@@ -2076,6 +2076,7 @@ async function init() {
     renderSkeleton,
     dashboard: els.dashboard,
     fetchAndRender,
+    onFetchError: error => showToast(`刷新失败: ${error?.message || "未知错误"}`, "error"),
     getConfig,
     startAutoRefresh,
     renderConnectForm,

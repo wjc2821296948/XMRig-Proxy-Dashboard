@@ -307,10 +307,11 @@ test("main delegates saved-connection startup to the behavior-tested bootstrap m
   const bootstrapCall = init.slice(callStart, callEnd);
 
   assert.ok(source.includes('import { initializeDashboard } from "./dashboard-bootstrap.js";'));
-  for (const dependency of ["loadConfig", "consumeConfigCleanupWarning", "loadActiveProfileId", "renderCachedSummary", "renderSkeleton", "fetchAndRender", "getConfig", "startAutoRefresh", "renderConnectForm"]) {
+  for (const dependency of ["loadConfig", "consumeConfigCleanupWarning", "loadActiveProfileId", "renderCachedSummary", "renderSkeleton", "fetchAndRender", "onFetchError", "getConfig", "startAutoRefresh", "renderConnectForm"]) {
     assert.ok(bootstrapCall.includes(dependency), `main init must wire ${dependency} into the bootstrap`);
   }
   assert.ok(bootstrapCall.includes("dashboard: els.dashboard"));
+  assert.match(bootstrap, /try \{\s*await fetchAndRender\(\);[\s\S]*?catch \(error\) \{[\s\S]*?onFetchError\(error\);/);
   assert.match(bootstrap, /const connected = Boolean\(getConfig\(\)\);[\s\S]*?if \(connected\) startAutoRefresh\(\);/);
 
   const reconnectStart = source.indexOf("const reconnectProfile = async profile =>");
