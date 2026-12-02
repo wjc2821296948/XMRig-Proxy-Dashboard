@@ -198,8 +198,9 @@ xmrig-proxy-dashboard/
 │   ├── local-alerts.md  # 本地告警使用指南
 │   └── ai-browser-qa.md # 浏览器 QA 说明
 ├── icons/               # PWA 图标
-├── src/                 # 25 个 ES Module
+├── src/                 # 26 个 ES Module
 │   ├── main.js              # 应用入口、状态机、事件绑定、渲染编排
+│   ├── dashboard-bootstrap.js # 保存连接的启动决策编排
 │   ├── api.js               # 统一 API 请求封装（鉴权、超时、错误归一化）
 │   ├── storage.js           # 配置 / Profile 存储抽象（localStorage / sessionStorage）
 │   ├── ui.js                # UI 组件（Skeleton、Toast、格式化纯函数）

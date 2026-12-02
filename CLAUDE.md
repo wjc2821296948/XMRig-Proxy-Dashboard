@@ -66,10 +66,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
                │
                ▼
 ┌─────────────────────────────────────┐
-│  src/ (ES Modules，共 25 个)         │
+│  src/ (ES Modules，共 26 个)         │
 │  核心模块：                          │
 │  ├── main.js      应用入口、状态机、  │
 │  │               事件绑定、渲染编排   │
+│  ├── dashboard-bootstrap.js 启动编排 │
 │  ├── api.js       统一请求封装        │
 │  │               - 自动注入 Bearer    │
 │  │               - 超时/错误归一化    │

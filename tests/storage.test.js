@@ -7,6 +7,7 @@ import {
   consumeStorageRecoveryWarning,
   clearWriteAccess,
   loadConfig,
+  loadActiveProfileId,
   loadTheme,
   loadBackgroundImage,
   normalizeBackgroundImageUrl,
@@ -446,6 +447,7 @@ test("storage reads that throw degrade to empty config and default theme", () =>
   globalThis.sessionStorage = new BlockedStorage();
 
   assert.equal(loadConfig(), null);
+  assert.equal(loadActiveProfileId(), null, "blocked storage must degrade the active profile lookup to null");
   assert.equal(loadTheme(), "dark");
   assert.equal(saveConfig({ apiUrl: "https://proxy.example", apiToken: "", remember: true, refreshInterval: 10 }), false);
   clearConfig();

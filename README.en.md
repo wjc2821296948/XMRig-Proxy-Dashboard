@@ -206,8 +206,9 @@ xmrig-proxy-dashboard/
 │   ├── local-alerts.md     # Guide to local alert rules and notifications
 │   └── ai-browser-qa.md    # Browser-based QA notes
 ├── icons/                  # PWA application icons
-├── src/                    # 25 ES modules
+├── src/                    # 26 ES modules
 │   ├── main.js                    # App entry, state machine, event bindings, render orchestration
+│   ├── dashboard-bootstrap.js     # Saved-connection startup decision flow
 │   ├── api.js                     # Unified API requests (auth, timeout, error normalization)
 │   ├── storage.js                 # Config and profile storage (localStorage / sessionStorage)
 │   ├── status.js                  # Status classification state machine
