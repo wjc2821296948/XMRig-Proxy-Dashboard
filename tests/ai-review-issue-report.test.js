@@ -12,6 +12,7 @@ const {
   extractFinalReport,
   extractInventorySummary,
   extractNoopMessage,
+  getAvailableReportArtifacts,
   getAutoFixAssignee,
   getReportIssueState,
   parseFindingCounts,
@@ -474,4 +475,46 @@ test('keeps workflow dispatch permission isolated and trusts the reporter identi
   assert.doesNotMatch(agentJob, /issues: write|pull-requests: write|contents: write/);
   assert.match(bootstrapLock, /\"tools\":\[\"get_file_contents\"\]/);
   assert.doesNotMatch(bootstrapLock, /\"(?:create_issue|update_issue|add_issue_comment)\"/);
+});
+
+test('detects present, non-expired report artifacts by their exact names', () => {
+  assert.deepEqual(getAvailableReportArtifacts([
+    { name: 'agent', expired: false },
+    { name: 'agent-output-fallback', expired: false },
+    { name: 'usage', expired: true },
+    { name: 'info', expired: false },
+  ]), {
+    agent: true,
+    fallback: true,
+    usage: false,
+  });
+
+  assert.deepEqual(getAvailableReportArtifacts([]), {
+    agent: false,
+    fallback: false,
+    usage: false,
+  });
+  assert.deepEqual(getAvailableReportArtifacts(null), {
+    agent: false,
+    fallback: false,
+    usage: false,
+  });
+});
+
+test('Reporter skips only artifacts confirmed absent and fails on download errors', () => {
+  const reporterWorkflow = fs.readFileSync(
+    new URL('../.github/workflows/ai-review-issue-reporter.yml', import.meta.url),
+    'utf8',
+  );
+  const publishJob = reporterWorkflow.match(/  publish:\n([\s\S]*?)(?=\n  dispatch-auto-fix:)/)?.[1] || '';
+  const availabilityStep = publishJob.match(/      - name: Inspect report artifact availability[\s\S]*?(?=\n      - name: Download agent report artifact)/)?.[0] || '';
+  const downloadSteps = publishJob.match(/      - name: Download agent report artifact[\s\S]*?(?=\n      - name: Create or update the review report Issue)/)?.[0] || '';
+
+  assert.match(availabilityStep, /github\.paginate\(/);
+  assert.match(availabilityStep, /github\.rest\.actions\.listWorkflowRunArtifacts/);
+  assert.match(availabilityStep, /getAvailableReportArtifacts/);
+  assert.match(downloadSteps, /if: steps\.artifacts\.outputs\.agent == 'true'/);
+  assert.match(downloadSteps, /if: steps\.artifacts\.outputs\.fallback == 'true'/);
+  assert.match(downloadSteps, /if: steps\.artifacts\.outputs\.usage == 'true'/);
+  assert.doesNotMatch(downloadSteps, /continue-on-error:/);
 });

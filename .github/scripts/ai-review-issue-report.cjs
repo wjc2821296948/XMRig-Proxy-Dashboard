@@ -237,6 +237,20 @@ function shouldDispatchAutoFix(report, issue) {
   );
 }
 
+function getAvailableReportArtifacts(artifacts) {
+  const names = new Set((Array.isArray(artifacts) ? artifacts : [])
+    .filter((artifact) => artifact
+      && typeof artifact.name === 'string'
+      && artifact.expired === false)
+    .map((artifact) => artifact.name));
+
+  return {
+    agent: names.has('agent'),
+    fallback: names.has('agent-output-fallback'),
+    usage: names.has('usage'),
+  };
+}
+
 function firstExisting(...paths) {
   return paths.find((candidate) => candidate && fs.existsSync(candidate));
 }
@@ -415,6 +429,7 @@ module.exports = {
   extractFinalReport,
   extractInventorySummary,
   extractNoopMessage,
+  getAvailableReportArtifacts,
   getAutoFixAssignee,
   getReportIssueState,
   parseFindingCounts,
