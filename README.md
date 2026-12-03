@@ -240,9 +240,14 @@ xmrig-proxy-dashboard/
 | **XSS** | HTML 模板中的动态文本使用 `escapeHtml()` 转义，CSP 限制脚本来源；仍需持续审查动态渲染路径 |
 | **页面嵌入/点击劫持** | Cloudflare Pages 或内置服务器通过 HTTP CSP 响应头禁止页面被嵌入；`file://` 直开或不发送这些响应头的简易服务器无法提供此项保护 |
 | **中间人攻击** | 建议 Proxy 开启 HTTPS（自签证书需浏览器信任）或通过 VPN/隧道访问 |
+| **明文传输（CSP `connect-src http: https:`）** | **有意为之**：XMRig Proxy 常部署在只监听明文 HTTP 的内网，CSP 必须允许 `http:` 源，浏览器才能连接这类 Proxy。代价是 API URL 为 `http://` 时，请求头 `Authorization: Bearer <token>` 会以明文经过网络。缓解：为 Proxy 开启 HTTPS（自签证书需浏览器信任）、经 VPN/隧道访问、限制在可信内网分段，并定期轮换 `access-token` |
 | **CSRF** | 纯 GET 请求 + Bearer Token，无 Cookie，天然免疫 CSRF |
 | **配置注入** | URL 经 `new URL()` 校验，Token 仅作 Header 传输 |
 | **离线缓存** | Service Worker 只缓存同源静态文件；监控快照按字段白名单存储在本地，不缓存 API 响应、URL 或 Token，7 天后过期 |
+
+> **为什么 CSP 的 `connect-src` 允许 `http:`** —— 这是面板「浏览器直连用户自建 Proxy」架构的既定取舍，而非疏漏。XMRig Proxy 常只提供内网明文 HTTP，且监听主机与端口各不相同，CSP 无法逐条列白名单；一旦禁止 `http:` 源，这些部署将完全无法连接。
+>
+> 代价同样明确：当 API URL 为 `http://` 时，`Authorization: Bearer <token>` 请求头会以明文经过网络，同一网络路径上的观察者可以直接读取。请通过为 Proxy 开启 HTTPS（自签证书需浏览器信任）、经 VPN/隧道访问、把 Proxy 限制在可信内网分段，以及定期轮换 `access-token` 来控制该风险；**切勿**把仅支持明文 HTTP 的 Proxy 暴露到公网。
 
 ---
 

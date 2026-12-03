@@ -248,9 +248,14 @@ xmrig-proxy-dashboard/
 | **XSS** | Dynamic text in HTML templates is escaped with `escapeHtml()`, and CSP restricts script sources; dynamic rendering still needs ongoing review |
 | **Framing / Clickjacking** | Cloudflare Pages and the built-in server deny framing through HTTP CSP headers; `file://` or simple servers without these headers cannot provide this protection |
 | **MITM** | Recommend Proxy enables HTTPS (self-signed needs browser trust) or access via VPN/tunnel |
+| **Cleartext transport (CSP `connect-src http: https:`)** | **Intentional trade-off**: XMRig Proxy deployments often expose only plain HTTP on a LAN, so the CSP must allow `http:` for the browser to connect. When the API URL uses `http://`, the `Authorization: Bearer <token>` request header is sent unencrypted over the network. Mitigate this by enabling HTTPS on the Proxy (the browser must trust a self-signed certificate), using a VPN/tunnel, restricting the Proxy to a trusted LAN segment, and rotating `access-token` regularly. |
 | **CSRF** | Pure GET + Bearer Token, no Cookies, naturally immune to CSRF |
 | **Config Injection** | URL validated via `new URL()`, Token only sent as Header |
 | **Offline Cache** | The service worker caches same-origin static assets only; a field-allowlisted metrics snapshot is stored locally, without API responses, URLs, or Tokens, and expires after 7 days |
+
+> **Why `connect-src` allows `http:`** — This is an intentional trade-off in the browser-to-user-owned-Proxy architecture, not an oversight. XMRig Proxy deployments often expose only plain HTTP on a LAN, and their hostnames and ports vary, so a fixed CSP host/port allowlist is not practical. Removing `http:` would prevent those installations from connecting.
+>
+> When the API URL is `http://`, the `Authorization: Bearer <token>` header travels unencrypted and can be read by an observer on the network path. Reduce this risk by enabling HTTPS on the Proxy (the browser must trust a self-signed certificate), using a VPN/tunnel, keeping the Proxy on a trusted LAN segment, and rotating `access-token` regularly. **Never expose a plain-HTTP Proxy to the public internet.**
 
 ---
 
