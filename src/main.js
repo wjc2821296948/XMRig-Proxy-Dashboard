@@ -10,6 +10,7 @@
  */
 
 import { request, probeWriteAccess } from "./api.js";
+import { initializeDashboard } from "./dashboard-bootstrap.js";
 import { registerManualRefresh } from "./manual-refresh.js";
 import { registerVisibilityRefresh } from "./visibility-refresh.js";
 import { registerVisiblePolling } from "./visible-polling.js";
@@ -2062,26 +2063,24 @@ async function init() {
     refresh: fetchAndRender,
   });
 
-  // Load saved config
-  const cfg = loadConfig();
-  if (consumeConfigCleanupWarning()) {
-    showToast("发现损坏的连接配置，但浏览器阻止清理；请清理此站点的浏览数据后重试", "warning");
-    disposeAdvancedHistoryChart();
-  }
-  if (cfg) {
-    // Show the last local snapshot immediately when available; a live API
-    // response below replaces it. Without a snapshot, keep the skeleton.
-    if (!renderCachedSummary(loadActiveProfileId() || "current")) {
-      renderSkeleton(els.dashboard, 6);
-    }
-    await fetchAndRender();
-    // fetchAndRender handles errors internally. On an authentication
-    // failure it clears the saved connection, so don't restart polling
-    // after the user has been returned to the connect form.
-    if (getConfig()) startAutoRefresh();
-  } else {
-    renderConnectForm();
-  }
+  // Load the saved connection and run the testable startup decision flow.
+  await initializeDashboard({
+    loadConfig,
+    consumeConfigCleanupWarning,
+    onConfigCleanupWarning: () => {
+      showToast("发现损坏的连接配置，但浏览器阻止清理；请清理此站点的浏览数据后重试", "warning");
+      disposeAdvancedHistoryChart();
+    },
+    loadActiveProfileId,
+    renderCachedSummary,
+    renderSkeleton,
+    dashboard: els.dashboard,
+    fetchAndRender,
+    onFetchError: error => showToast(`刷新失败: ${error?.message || "未知错误"}`, "error"),
+    getConfig,
+    startAutoRefresh,
+    renderConnectForm,
+  });
 }
 
 
