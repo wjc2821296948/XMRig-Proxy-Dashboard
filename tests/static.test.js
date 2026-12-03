@@ -676,10 +676,8 @@ test("CSP directives stay aligned across meta, Cloudflare Pages, and CLI respons
   assert.doesNotMatch(metaCsp, /frame-ancestors/);
 });
 
-test("cleartext connect-src policy is documented with its token-exposure tradeoff", () => {
+test("cleartext connect-src policy is documented in both READMEs with scoped mitigations", () => {
   const html = read("index.html");
-  const readme = read("README.md");
-
   const metaMatch = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
   assert.ok(metaMatch, "index.html must declare a meta CSP");
 
@@ -689,27 +687,41 @@ test("cleartext connect-src policy is documented with its token-exposure tradeof
     .find(directive => directive.startsWith("connect-src"));
   assert.ok(connectSrc, "index.html must declare a connect-src directive");
 
-  // The shipped policy intentionally keeps cleartext http: origins so the
-  // browser can reach LAN XMRig Proxy deployments that only speak plain HTTP.
-  // That choice is what puts the Bearer token on the wire unencrypted, so it
-  // must stay visible in the user-facing security notes: quoting the directive
-  // verbatim keeps the documentation honest whenever the policy is tightened,
-  // and the cleartext consequence plus a usable mitigation must be stated.
-  const securityNotes = readme.slice(readme.search(/^## .*安全说明/m));
-  assert.ok(securityNotes.startsWith("##"), "README.md must keep its security-notes section");
+  const documents = [
+    {
+      path: "README.md",
+      heading: /^## .*安全说明/m,
+      cleartext: /明文/,
+      mitigation: /HTTPS|VPN|隧道/,
+      rationale: /XMRig Proxy.*内网.*HTTP/s,
+      publicWarning: /切勿.*公网/s,
+    },
+    {
+      path: "README.en.md",
+      heading: /^## .*Security/m,
+      cleartext: /cleartext|plaintext|unencrypted/i,
+      mitigation: /HTTPS|VPN|tunnel/i,
+      rationale: /XMRig Proxy.*HTTP.*LAN/s,
+      publicWarning: /Never expose.*public internet/i,
+    },
+  ];
 
-  assert.ok(
-    securityNotes.includes(connectSrc),
-    `README.md security notes must document the shipped "${connectSrc}" directive`,
-  );
-  assert.match(
-    securityNotes,
-    /明文/,
-    "README.md security notes must state the cleartext-transport consequence",
-  );
-  assert.match(
-    securityNotes,
-    /HTTPS|VPN|隧道/,
-    "README.md security notes must offer a mitigation for cleartext transport",
-  );
+  for (const document of documents) {
+    const source = read(document.path);
+    const headingMatch = document.heading.exec(source);
+    assert.ok(headingMatch, `${document.path} must keep its security section`);
+    const sectionStart = headingMatch.index;
+    const nextSection = /^##\s+/gm;
+    nextSection.lastIndex = headingMatch.index + headingMatch[0].length;
+    const nextHeadingMatch = nextSection.exec(source);
+    const section = source.slice(sectionStart, nextHeadingMatch?.index ?? source.length);
+    const cleartextRow = section.split(/\r?\n/).find(line => line.includes(connectSrc));
+
+    assert.ok(cleartextRow, `${document.path} must document the shipped "${connectSrc}" directive`);
+    assert.match(cleartextRow, document.cleartext, `${document.path} must state the cleartext consequence in the matching row`);
+    assert.match(cleartextRow, /Authorization:\s*Bearer/, `${document.path} must identify the exposed Bearer header in the matching row`);
+    assert.match(cleartextRow, document.mitigation, `${document.path} must offer a mitigation in the matching row`);
+    assert.match(section, document.rationale, `${document.path} must explain why plain HTTP is allowed for LAN Proxies`);
+    assert.match(section, document.publicWarning, `${document.path} must warn against public plain-HTTP exposure`);
+  }
 });
