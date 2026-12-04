@@ -56,7 +56,7 @@ max-turns: 500
 max-turn-cache-misses: 200
 # Allow a larger maintenance run while keeping a per-run credit ceiling.
 max-ai-credits: 10000
-max-tool-calls: 40
+max-tool-calls: 500
 timeout-minutes: 240
 ---
 
