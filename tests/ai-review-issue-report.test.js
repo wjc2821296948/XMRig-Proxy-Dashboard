@@ -12,6 +12,7 @@ const {
   extractFinalReport,
   extractInventorySummary,
   extractNoopMessage,
+  findReporterIssue,
   getAvailableReportArtifacts,
   getAutoFixAssignee,
   getReportIssueState,
@@ -181,6 +182,17 @@ test('builds commit links only from a validated Actions run URL', () => {
   assert.equal(buildCommitUrl({ ...run, html_url: 'https://github.com/example/project/actions/runs/999' }), '');
   assert.equal(buildCommitUrl({ ...run, html_url: 'http://github.com/example/project/actions/runs/123456' }), '');
   assert.equal(buildCommitUrl({ ...run, head_sha: 'not-a-sha' }), '');
+});
+
+test('matches existing report Issues only when authored by the GitHub Actions bot', () => {
+  const marker = '<!-- ai-review-run:123456 -->';
+  const humanIssue = { number: 10, body: marker, user: { login: 'contributor' } };
+  const pullRequest = { number: 11, body: marker, user: { login: 'github-actions[bot]' }, pull_request: {} };
+  const botIssue = { number: 12, body: marker, user: { login: 'github-actions[bot]' } };
+
+  assert.equal(findReporterIssue([humanIssue, pullRequest, botIssue], marker), botIssue);
+  assert.equal(findReporterIssue([humanIssue, pullRequest], marker), null);
+  assert.equal(findReporterIssue(null, marker), null);
 });
 
 test('updates one stable rerun summary comment instead of creating duplicates', async () => {
@@ -451,6 +463,7 @@ test('keeps workflow dispatch permission isolated and trusts the reporter identi
   assert.match(reporterWorkflow, /group: ai-review-report-\$\{\{ github\.event\.workflow_run\.id \}\}/);
   assert.match(reporterWorkflow, /cancel-in-progress: false/);
   assert.match(reporterScript, /ai-review-run:\$\{runId\}/);
+  assert.match(reporterWorkflow, /findReporterIssue\(matches\.data\.items, report\.marker\)/);
   assert.match(publishJob, /actions: read/);
   assert.match(publishJob, /contents: read/);
   assert.match(publishJob, /issues: write/);
