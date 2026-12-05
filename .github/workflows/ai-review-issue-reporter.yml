@@ -97,7 +97,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const { buildReviewData, getAutoFixAssignee, getReportIssueState, shouldDispatchAutoFix, upsertRerunSummary } = require('./.github/scripts/ai-review-issue-report.cjs');
+            const { buildReviewData, findReporterIssue, getAutoFixAssignee, getReportIssueState, shouldDispatchAutoFix, upsertRerunSummary } = require('./.github/scripts/ai-review-issue-report.cjs');
             const run = context.payload.workflow_run;
             const report = buildReviewData({
               agentDir: 'report-agent',
@@ -128,8 +128,9 @@ jobs:
             // Search by the Run ID, not by date or title alone, to make publication idempotent.
             const query = `repo:${owner}/${repo} is:issue in:title "${report.runId}"`;
             const matches = await github.rest.search.issuesAndPullRequests({ q: query, per_page: 20 });
-            const existing = matches.data.items.find((item) =>
-              !item.pull_request && (item.body || '').includes(report.marker));
+            // Only mutate Issues previously created by this reporter. A matching
+            // marker on a human-authored Issue is untrusted and must be ignored.
+            const existing = findReporterIssue(matches.data.items, report.marker);
 
             let issue;
             if (!existing) {

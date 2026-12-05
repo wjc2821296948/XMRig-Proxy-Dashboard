@@ -172,6 +172,14 @@ function buildCommitUrl(run) {
   }
 }
 
+function findReporterIssue(items, marker) {
+  return (Array.isArray(items) ? items : []).find((item) =>
+    !item?.pull_request
+    && item?.user?.login === 'github-actions[bot]'
+    && typeof item.body === 'string'
+    && item.body.includes(marker)) || null;
+}
+
 async function upsertRerunSummary({ github, owner, repo, issueNumber, report }) {
   const comments = await github.paginate(github.rest.issues.listComments, {
     owner, repo, issue_number: issueNumber, per_page: 100,
@@ -448,6 +456,7 @@ module.exports = {
   extractFinalReport,
   extractInventorySummary,
   extractNoopMessage,
+  findReporterIssue,
   getAvailableReportArtifacts,
   getAutoFixAssignee,
   getReportIssueState,
