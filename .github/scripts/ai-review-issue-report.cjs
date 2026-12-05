@@ -69,7 +69,8 @@ function parseFindingCounts(report, noopMessage = '') {
   const flushParagraph = () => {
     const value = paragraph.join(' ').trim();
     paragraph = [];
-    if (!value || severity === 'informational' || /^no\s+(?:actionable\s+)?findings\b/i.test(value)) return;
+    if (!value || severity === 'informational' || /^no\s+(?:actionable\s+)?findings\b/i.test(value)
+      || /^\*\*[^*]{1,80}:\*\*/.test(value)) return;
     hasFinding = true;
     const key = severityKey(severity);
     if (key) fallbackItems.add(key + ':' + value);

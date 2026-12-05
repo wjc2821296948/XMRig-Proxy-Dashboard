@@ -234,6 +234,20 @@ test('updates one stable rerun summary comment instead of creating duplicates', 
   assert.equal(createCalls[0].type, 'create');
 });
 
+test('does not count labeled explanatory caveats as low-severity findings', () => {
+  const report = [
+    '## Findings',
+    '### Low',
+    '- **L-1 · Metadata fallback** Use the run creation time when start time is missing.',
+    '',
+    '**Line-number caveat:** the source excerpt ended before the file ended.',
+  ].join('\n');
+  const counts = parseFindingCounts(report);
+  assert.equal(counts.low, 1);
+  assert.equal(counts.total, 1);
+  assert.equal(counts.parseReliable, true);
+});
+
 test('marks an unrecognized or missing Findings section as unreliable', () => {
   assert.equal(parseFindingCounts('# AI Report\n\n## Summary\nAll good.').parseReliable, false);
   assert.equal(parseFindingCounts('## Findings\n\nNo conclusion was provided.').parseReliable, false);
@@ -434,6 +448,8 @@ test('Bootstrap explicitly reviews its own AI maintenance control plane', () => 
   assert.match(bootstrapSource, /Audit the AI-maintenance control plane itself/);
   assert.match(bootstrapSource, /Treat generated `\.lock\.yml` files as compiler outputs/);
   assert.match(bootstrapSource, /Do not query workflow runs, job logs, or other Actions API data/);
+  assert.match(bootstrapSource, /level-two heading exactly `## Findings`/);
+  assert.match(bootstrapSource, /level-three headings named `### Critical`, `### High`, `### Medium`, `### Low`, or `### Informational`/);
 });
 
 test('keeps workflow dispatch permission isolated and trusts the reporter identity, not labels', () => {
