@@ -151,7 +151,7 @@ test('extracts bounded file inventory counts from the report table', () => {
     '| Missing | `src/missing.js` | unavailable |',
     '## 3. Tests',
   ].join('\n');
-  assert.equal(extractInventorySummary(report), '4 read; 1 unavailable');
+  assert.equal(extractInventorySummary(report), '4 read; 0 partial; 1 unavailable');
 });
 
 test('extracts bounded file inventory when report tables use a Status column', () => {
@@ -166,7 +166,32 @@ test('extracts bounded file inventory when report tables use a Status column', (
     '## 3. Architecture',
   ].join('\n');
 
-  assert.equal(extractInventorySummary(report), '5 read; 1 unavailable');
+  assert.equal(extractInventorySummary(report), '5 read; 0 partial; 1 unavailable');
+});
+
+test('keeps partially read and truncated files separate from fully read files', () => {
+  const report = [
+    '## 2. Bounded file inventory',
+    '| Group | Files | Result |',
+    '|---|---|---|',
+    '| Application | `src/main.js` | Partial read (lines 1-1159 of 2113; truncated) |',
+    '| Application | `src/api.js`, `src/ui.js` | Read in full |',
+    '| Missing | `src/missing.js` | unavailable |',
+    '## 3. Tests',
+  ].join('\n');
+  assert.equal(extractInventorySummary(report), '2 read; 1 partial; 1 unavailable');
+});
+
+test('counts partial inventory rows without a listed path', () => {
+  const report = [
+    '## Bounded file inventory',
+    '| Group | Files | Status |',
+    '|---|---|---|',
+    '| Application | `src/main.js` | Truncated |',
+    '| Application | no path available | Partial read |',
+    '## Tests',
+  ].join('\n');
+  assert.equal(extractInventorySummary(report), '0 read; 2 partial; 0 unavailable');
 });
 
 test('builds commit links only from a validated Actions run URL', () => {
