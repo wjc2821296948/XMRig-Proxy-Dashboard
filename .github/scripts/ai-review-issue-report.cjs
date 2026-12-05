@@ -277,7 +277,9 @@ function extractInventorySummary(report) {
   const lines = section.split(/\r?\n/);
   let tableStarted = false;
   const readPaths = new Set();
+  const partialPaths = new Set();
   const unavailablePaths = new Set();
+  let partialWithoutPath = 0;
   let unavailableWithoutPath = 0;
 
   for (const line of lines) {
@@ -293,16 +295,32 @@ function extractInventorySummary(report) {
     if (cells.every((cell) => /^:?-{3,}:?$/.test(cell))) continue;
     if (cells.length < 3) continue;
     const paths = [...cells[1].matchAll(/`([^`]+)`/g)].map((match) => match[1]);
-    if (/\b(?:read|success|available)\b|✅/i.test(cells[2])) {
-      for (const filePath of paths) readPaths.add(filePath);
-    } else if (/unavailable|not read|failed|missing/i.test(cells[2])) {
-      if (paths.length) for (const filePath of paths) unavailablePaths.add(filePath);
-      else unavailableWithoutPath += 1;
+    const outcome = cells[2];
+    if (/partial|truncat|incomplete/i.test(outcome)) {
+      if (paths.length) {
+        for (const filePath of paths) {
+          partialPaths.add(filePath);
+          readPaths.delete(filePath);
+          unavailablePaths.delete(filePath);
+        }
+      } else partialWithoutPath += 1;
+    } else if (/unavailable|not read|failed|missing/i.test(outcome)) {
+      if (paths.length) {
+        for (const filePath of paths) {
+          unavailablePaths.add(filePath);
+          readPaths.delete(filePath);
+          partialPaths.delete(filePath);
+        }
+      } else unavailableWithoutPath += 1;
+    } else if (/\b(?:read|success|available)\b|✅/i.test(outcome)) {
+      for (const filePath of paths) {
+        if (!partialPaths.has(filePath) && !unavailablePaths.has(filePath)) readPaths.add(filePath);
+      }
     }
   }
 
   return tableStarted
-    ? `${readPaths.size} read; ${unavailablePaths.size + unavailableWithoutPath} unavailable`
+    ? `${readPaths.size} read; ${partialPaths.size + partialWithoutPath} partial; ${unavailablePaths.size + unavailableWithoutPath} unavailable`
     : 'not available';
 }
 
