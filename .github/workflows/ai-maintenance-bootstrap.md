@@ -83,12 +83,14 @@ Use only the explicit file paths below and paths referenced directly by those fi
 
 ## Output
 
-Return a concise Markdown report in the workflow run summary containing:
+Return a concise Markdown report in the workflow run summary using this exact heading contract:
 
-- Provider/model connectivity result (success/failure only; never include secrets)
-- Bounded file inventory and architecture, including any unavailable paths
-- Representative tests and CI coverage
-- Findings grouped by severity with evidence and confidence
-- Recommended next steps for reporting and safe-fix stages; do not enable or assume a schedule unless explicitly requested
+- The document title must be a level-one heading containing `Report` (for example, `# AI Maintenance Bootstrap Report`).
+- Include a level-two heading exactly `## Findings` (do not number or rename this heading); place all finding content beneath it until the next level-two heading.
+- Under `## Findings`, group findings under level-three headings named `### Critical`, `### High`, `### Medium`, `### Low`, or `### Informational`. Use Markdown list items for individual findings and stable IDs such as `H-1` or `M-2` where applicable. If a severity has no findings, state `No actionable findings.`
+- Include Provider/model connectivity result (success/failure only; never include secrets), bounded file inventory and architecture (including unavailable paths), representative tests and CI coverage, and recommended next steps for reporting and safe-fix stages.
+- Do not enable or assume a schedule unless explicitly requested.
+
+The exact `## Findings` heading and severity subheadings are required because the downstream Issue Reporter extracts and counts findings from this section. Do not put caveats, inventory notes, or other prose inside a severity subsection after its finding list; place them in a separate level-two section.
 
 If the model cannot be reached or a required explicit file cannot be read, report the exact limitation and stop. Filtered directory listings are an expected limitation under the approved integrity policy; do not retry them or treat them as proof that individual files are unavailable. Do not claim exhaustive repository coverage.
