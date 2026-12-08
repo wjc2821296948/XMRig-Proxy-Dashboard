@@ -59,6 +59,17 @@ test("project documentation lists every src/ ES module", () => {
   }
 });
 
+test("CLAUDE.md module totals match the actual src/ module count", () => {
+  const claude = read("CLAUDE.md");
+  const documentedCounts = [...claude.matchAll(/src\/[^\n]*?共\s*(\d+)\s*个/g)]
+    .map(match => Number(match[1]));
+
+  assert.ok(documentedCounts.length >= 2, "CLAUDE.md should state the module count in both architecture and development principles");
+  for (const count of documentedCounts) {
+    assert.equal(count, SRC_MODULES.length, "CLAUDE.md module count must match the files in src/");
+  }
+});
+
 test("project documentation no longer describes the app as a four-module project", () => {
   for (const doc of ["CLAUDE.md", "README.md"]) {
     const text = read(doc);
