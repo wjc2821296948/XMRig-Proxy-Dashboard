@@ -69,8 +69,11 @@ function parseFindingCounts(report, noopMessage = '') {
   const flushParagraph = () => {
     const value = paragraph.join(' ').trim();
     paragraph = [];
-    if (!value || severity === 'informational' || /^no\s+(?:actionable\s+)?findings\b/i.test(value)
-      || /^\*\*[^*]{1,80}:\*\*/.test(value)) return;
+    if (!value || severity === 'informational' || /^no\s+(?:actionable\s+)?findings\b/i.test(value)) return;
+    // Free-form prose under a severity heading is context, not a finding.
+    // Unbulleted entries must carry an explicit finding label or ID.
+    const hasExplicitLabel = /^(?:\*\*[CHML]\s*[-–—:]?\s*\d+\b|[CHML]\s*[-–—:]?\s*\d+\b)/i.test(value);
+    if (!hasExplicitLabel) return;
     hasFinding = true;
     const key = severityKey(severity);
     if (key) fallbackItems.add(key + ':' + value);

@@ -103,7 +103,7 @@ test('counts numbered and alternate list styles using the severity heading', () 
     '### High',
     '• Finding beta — unsafe output handling',
     '### Medium',
-    'An unbulleted finding paragraph with changed formatting.',
+    '- Finding gamma — explicit list item.',
   ].join('\n');
   const counts = parseFindingCounts(report);
   assert.equal(counts.critical, 1);
@@ -111,6 +111,20 @@ test('counts numbered and alternate list styles using the severity heading', () 
   assert.equal(counts.medium, 1);
   assert.equal(counts.total, 3);
   assert.equal(counts.parseReliable, true);
+});
+
+test('ignores ordinary prose under severity headings instead of inventing findings', () => {
+  const report = [
+    '## Findings',
+    '### High',
+    'The review execution was incomplete and gateway reachability was not tested.',
+    '### Medium',
+    'This paragraph describes review scope, not an actionable finding.',
+  ].join('\n');
+  const counts = parseFindingCounts(report);
+  assert.equal(counts.total, 0);
+  assert.equal(counts.unclassified, 0);
+  assert.equal(counts.parseReliable, false);
 });
 
 test('counts findings in severity Markdown tables with compact IDs', () => {
@@ -257,6 +271,18 @@ test('updates one stable rerun summary comment instead of creating duplicates', 
   assert.equal(created, 'created');
   assert.equal(createCalls.length, 1);
   assert.equal(createCalls[0].type, 'create');
+});
+
+test('counts an unbulleted finding only when it begins with an explicit finding ID', () => {
+  const report = [
+    '## Findings',
+    '### Medium',
+    'M-9 — A concrete issue with direct evidence.',
+  ].join('\n');
+  const counts = parseFindingCounts(report);
+  assert.equal(counts.medium, 1);
+  assert.equal(counts.total, 1);
+  assert.equal(counts.parseReliable, true);
 });
 
 test('does not count labeled explanatory caveats as low-severity findings', () => {
