@@ -48,7 +48,7 @@ test('AI Auto Fix injects trusted workflow metadata for unique dated branches', 
 test('AI Auto Fix uses repository-scoped GitHub code search instead of broad Bash search', () => {
   assert.match(source, /GitHub `search_code` tool for repository code searches/);
   assert.match(source, /Use the `read` tool to inspect the exact matching file/);
-  assert.match(source, /unrestricted argument forms are intentionally not allowlisted/);
+  assert.match(source, /agent-level restriction: some commands may still be exposed by the runtime baseline policy/);
 });
 
 test('AI Auto Fix Bash allowlist is explicit and matches the compiled lock policy', () => {
