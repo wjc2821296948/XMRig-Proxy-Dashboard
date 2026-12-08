@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "xmrig-proxy-dashboard-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}app-shell-v1`;
+const CACHE_NAME = `${CACHE_PREFIX}app-shell-v2`;
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const APP_SHELL = [
   "./icons/apple-touch-icon-180.png",
   "./src/api.js",
   "./src/main.js",
+  "./src/dashboard-bootstrap.js",
   "./src/alert-preferences.js",
   "./src/alert-notifications.js",
   "./src/alert-rules.js",
