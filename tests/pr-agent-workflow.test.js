@@ -1,0 +1,19 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dirname, join, resolve } from "node:path";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const workflow = readFileSync(join(root, ".github/workflows/pr_agent.yml"), "utf8");
+
+test("PR Agent only auto-reviews same-repository PRs from trusted collaborators", () => {
+  assert.match(workflow, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(workflow, /github\.event\.pull_request\.author_association/);
+});
+
+test("PR Agent review and slash-command triggers require trusted repository association", () => {
+  assert.match(workflow, /github\.event\.review\.author_association/);
+  assert.match(workflow, /github\.event\.comment\.author_association/);
+  assert.match(workflow, /OWNER.*MEMBER.*COLLABORATOR/);
+});
