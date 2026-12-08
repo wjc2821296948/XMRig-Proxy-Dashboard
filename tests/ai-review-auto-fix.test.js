@@ -48,7 +48,7 @@ test('AI Auto Fix injects trusted workflow metadata for unique dated branches', 
 test('AI Auto Fix uses repository-scoped GitHub code search instead of broad Bash search', () => {
   assert.match(source, /GitHub `search_code` tool for repository code searches/);
   assert.match(source, /Use the `read` tool to inspect the exact matching file/);
-  assert.match(source, /unrestricted argument forms are intentionally not allowlisted/);
+  assert.match(source, /agent-level restriction: some commands may still be exposed by the runtime baseline policy/);
 });
 
 test('AI Auto Fix Bash allowlist is explicit and matches the compiled lock policy', () => {
@@ -65,7 +65,8 @@ test('AI Auto Fix Bash allowlist is explicit and matches the compiled lock polic
     'git remote -v',
     'date -u +%F',
   ];
-  const unrestrictedSearchCommands = ['grep:*', 'ls:*', 'head:*'];
+  const unrestrictedSearchCommands = ['grep:*', 'find:*', 'ls:*', 'head:*'];
+  const unrestrictedSourceCommands = ['grep', 'find', 'ls', 'head'];
 
   for (const command of requiredCommands) {
     assert.ok(sourceCommands.includes(command), `source is missing Bash command: ${command}`);
@@ -75,6 +76,10 @@ test('AI Auto Fix Bash allowlist is explicit and matches the compiled lock polic
     assert.ok(!sourceCommands.includes(command), `source must not allow ${command}`);
     assert.ok(!compiledCommands.includes(command), `compiled lock must not allow ${command}`);
   }
+  for (const command of unrestrictedSourceCommands) {
+    assert.ok(!sourceCommands.includes(command), `source must not explicitly allow ${command}`);
+  }
+  assert.ok(!compiledCommands.includes('find'), 'compiled lock must not expose find');
   assert.match(source, /Run one simple command per Bash tool call/);
   assert.match(source, /Do not chain commands with `&&`, `\|\|`, `;`, or pipes\./);
 });
