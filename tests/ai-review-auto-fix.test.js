@@ -66,6 +66,7 @@ test('AI Auto Fix Bash allowlist is explicit and matches the compiled lock polic
     'date -u +%F',
   ];
   const unrestrictedSearchCommands = ['grep:*', 'find:*', 'ls:*', 'head:*'];
+  const unrestrictedSourceCommands = ['grep', 'find', 'ls', 'head'];
 
   for (const command of requiredCommands) {
     assert.ok(sourceCommands.includes(command), `source is missing Bash command: ${command}`);
@@ -75,7 +76,9 @@ test('AI Auto Fix Bash allowlist is explicit and matches the compiled lock polic
     assert.ok(!sourceCommands.includes(command), `source must not allow ${command}`);
     assert.ok(!compiledCommands.includes(command), `compiled lock must not allow ${command}`);
   }
-  assert.ok(!sourceCommands.includes('find'), 'source must not explicitly allow find');
+  for (const command of unrestrictedSourceCommands) {
+    assert.ok(!sourceCommands.includes(command), `source must not explicitly allow ${command}`);
+  }
   assert.ok(!compiledCommands.includes('find'), 'compiled lock must not expose find');
   assert.match(source, /Run one simple command per Bash tool call/);
   assert.match(source, /Do not chain commands with `&&`, `\|\|`, `;`, or pipes\./);
