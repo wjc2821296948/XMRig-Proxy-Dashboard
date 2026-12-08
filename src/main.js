@@ -20,6 +20,7 @@ import {
   createProfilesExport, parseProfilesImportJson, importProfiles,
   loadActiveProfileId, getActiveProfile,
   loadTheme, saveTheme, loadBackgroundImage, saveBackgroundImage, normalizeBackgroundImageUrl,
+  MAX_BACKGROUND_DATA_URL_LENGTH,
   saveWriteAccess, loadWriteAccess, clearWriteAccess,
 } from "./storage.js";
 import {
@@ -198,7 +199,6 @@ function applyThemePreference(preference, { persist = false } = {}) {
 
 
 const MAX_BACKGROUND_FILE_BYTES = 10 * 1024 * 1024;
-const MAX_BACKGROUND_DATA_URL_LENGTH = 1_800_000;
 const MAX_BACKGROUND_IMAGE_EDGE = 1920;
 
 /**
