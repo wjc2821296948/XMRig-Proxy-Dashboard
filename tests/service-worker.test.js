@@ -66,6 +66,7 @@ function createHarness(options = {}) {
     `${CACHE_PREFIX}v2`,
     `${CACHE_PREFIX}v3`,
     `${CACHE_PREFIX}v4`,
+    `${CACHE_PREFIX}app-shell-v2`,
     `${CACHE_PREFIX}app-shell-v0`,
     `${CACHE_PREFIX}app-shell-v1`,
     "unrelated-cache",
@@ -150,6 +151,7 @@ test("install precaches every existing app-shell asset, including i18n and netwo
   await harness.runLifecycle("install");
 
   assert.ok(harness.calls.addAll.includes("./src/i18n.js"));
+  assert.ok(harness.calls.addAll.includes("./src/dashboard-bootstrap.js"));
   assert.ok(harness.calls.addAll.includes("./src/alert-preferences.js"));
   assert.ok(harness.calls.addAll.includes("./src/alert-notifications.js"));
   assert.ok(harness.calls.addAll.includes("./src/alert-rules.js"));
@@ -159,7 +161,7 @@ test("install precaches every existing app-shell asset, including i18n and netwo
   assert.ok(harness.calls.addAll.includes("./src/offline-snapshot.js"));
   assert.ok(harness.calls.addAll.includes("./index.html"));
   assert.equal(harness.flags.skipWaiting, true);
-  assert.ok(harness.calls.open.every(name => name === `${CACHE_PREFIX}app-shell-v1`));
+  assert.ok(harness.calls.open.every(name => name === `${CACHE_PREFIX}app-shell-v2`));
   assert.ok(harness.calls.addAll.includes("./icons/pwa-192.png"));
   assert.ok(harness.calls.addAll.includes("./icons/pwa-512.png"));
   assert.ok(harness.calls.addAll.includes("./icons/apple-touch-icon-180.png"));
@@ -409,8 +411,9 @@ test("activation deletes only obsolete dashboard shell caches and claims clients
     `${CACHE_PREFIX}v3`,
     `${CACHE_PREFIX}v4`,
     `${CACHE_PREFIX}app-shell-v0`,
+    `${CACHE_PREFIX}app-shell-v1`,
   ]);
-  assert.ok(!harness.calls.deleted.includes(`${CACHE_PREFIX}app-shell-v1`), "the active cache must be retained");
+  assert.ok(!harness.calls.deleted.includes(`${CACHE_PREFIX}app-shell-v2`), "the active cache must be retained");
   assert.ok(!harness.calls.deleted.includes("unrelated-cache"), "unrelated caches must be retained");
   assert.equal(harness.flags.claimed, true);
 });
