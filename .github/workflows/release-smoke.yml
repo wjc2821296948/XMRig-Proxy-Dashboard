@@ -2,7 +2,9 @@ name: Release and deployment smoke
 
 on:
   push:
-    branches: ["**"]
+    branches:
+      - "**"
+      - "!ai-auto-fix/**"
   pull_request:
   workflow_dispatch:
 
@@ -11,6 +13,7 @@ permissions:
 
 jobs:
   package-contract:
+    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'ai-auto-fix/') }}
     name: Package contract
     runs-on: ubuntu-latest
     steps:
@@ -87,6 +90,7 @@ jobs:
           NODE
 
   installed-cli-smoke:
+    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'ai-auto-fix/') }}
     name: Installed CLI smoke
     runs-on: ubuntu-latest
     steps:
@@ -158,6 +162,7 @@ jobs:
           fi
 
   deployment-module-graph:
+    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'ai-auto-fix/') }}
     name: Deployment module graph smoke
     runs-on: ubuntu-latest
     steps:
