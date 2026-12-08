@@ -66,5 +66,5 @@ jobs:
           for file in src/*.js tests/*.js .github/qa/*.js .github/qa/tests/*.js .github/qa/fixtures/*.js; do
             node --check "$file"
           done
-          python -m py_compile .github/qa/agent/*.py .github/scripts/qa-fix-agent.py
+          python3 -m py_compile .github/qa/agent/*.py .github/scripts/qa-fix-agent.py
           bash -n .github/qa/agent/run-sandbox.sh
