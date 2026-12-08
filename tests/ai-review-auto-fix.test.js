@@ -65,7 +65,7 @@ test('AI Auto Fix Bash allowlist is explicit and matches the compiled lock polic
     'git remote -v',
     'date -u +%F',
   ];
-  const unrestrictedSearchCommands = ['grep:*', 'ls:*', 'head:*'];
+  const unrestrictedSearchCommands = ['grep:*', 'find:*', 'ls:*', 'head:*'];
 
   for (const command of requiredCommands) {
     assert.ok(sourceCommands.includes(command), `source is missing Bash command: ${command}`);
