@@ -128,7 +128,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 4. **不改变 Dashboard 核心交互** — 自动刷新（默认 10s，可配置 1-120s）、指标含义、卡片布局
 5. **安全优先** — Token 脱敏、CSP、XSS 防护；禁 `eval`/`new Function`，`innerHTML` 只承载静态模板骨架，所有动态文本经 `escapeHtml()` 或 `textContent` 注入
 6. **Token 永远只在浏览器本地** — 绝不上传、绝不写入服务端日志
-7. **保持模块化** — 每个模块职责单一（核心模块见上方架构图，`src/` 共 25 个 ES Module）
+7. **保持模块化** — 每个模块职责单一（核心模块见上方架构图，`src/` 共 26 个 ES Module）
 8. **代码可维护、可扩展** — 命名清晰、注释完整、类型友好（JSDoc）
 
 ---
