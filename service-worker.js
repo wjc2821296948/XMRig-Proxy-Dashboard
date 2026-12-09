@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "xmrig-proxy-dashboard-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}app-shell-v2`;
+const CACHE_NAME = `${CACHE_PREFIX}app-shell-v3`;
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -34,6 +34,9 @@ const APP_SHELL = [
   "./src/metrics-history.js",
   "./src/offline-snapshot.js",
   "./src/ui.js",
+  "./src/advanced-history-chart.js",
+  "./vendor/uplot/uPlot.iife.min.js",
+  "./vendor/uplot/uPlot.min.css",
 ];
 
 const scopeUrl = new URL(self.registration.scope);
