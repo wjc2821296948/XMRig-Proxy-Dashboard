@@ -285,6 +285,22 @@ test('counts an unbulleted finding only when it begins with an explicit finding 
   assert.equal(counts.parseReliable, true);
 });
 
+test('classifies a labelled finding before severity headings by its ID prefix', () => {
+  const report = [
+    '## Findings',
+    '**L-3 · Finding before severity sections** has direct evidence.',
+    '### Medium',
+    'M-1 · Finding under a later heading remains classified by its ID.',
+  ].join('\n');
+
+  const counts = parseFindingCounts(report);
+  assert.equal(counts.low, 1);
+  assert.equal(counts.medium, 1);
+  assert.equal(counts.unclassified, 0);
+  assert.equal(counts.total, 2);
+  assert.equal(counts.parseReliable, true);
+});
+
 test('does not count labeled explanatory caveats as low-severity findings', () => {
   const report = [
     '## Findings',
