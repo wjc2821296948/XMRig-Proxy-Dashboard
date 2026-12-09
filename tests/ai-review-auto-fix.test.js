@@ -4,6 +4,7 @@ import test from 'node:test';
 
 const source = fs.readFileSync('.github/workflows/ai-review-auto-fix.md', 'utf8');
 const lock = fs.readFileSync('.github/workflows/ai-review-auto-fix.lock.yml', 'utf8');
+const bootstrapSource = fs.readFileSync('.github/workflows/ai-maintenance-bootstrap.md', 'utf8');
 
 function parseFrontmatterSequence(text, key) {
   const frontmatter = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -82,6 +83,43 @@ test('AI Auto Fix Bash allowlist is explicit and matches the compiled lock polic
   assert.ok(!compiledCommands.includes('find'), 'compiled lock must not expose find');
   assert.match(source, /Run one simple command per Bash tool call/);
   assert.match(source, /Do not chain commands with `&&`, `\|\|`, `;`, or pipes\./);
+});
+
+test('AI Auto Fix runs the Python QA and shell checks required by Dashboard CI', () => {
+  const sourceCommands = parseFrontmatterSequence(source, 'bash');
+  const compiledCommands = parseCompiledBashAllowlist(lock);
+  const requiredCommands = [
+    'python3 -m unittest discover -s tests -p qa_*_test.py',
+    'python3 -m py_compile .github/qa/agent/*.py .github/scripts/qa-fix-agent.py .github/scripts/validate-qa-fix-patch.py',
+    'bash -n .github/qa/agent/run-sandbox.sh',
+  ];
+
+  for (const command of requiredCommands) {
+    assert.ok(sourceCommands.includes(command), `source is missing QA check: ${command}`);
+    assert.ok(compiledCommands.includes(command), `compiled lock is missing QA check: ${command}`);
+  }
+  assert.ok(source.includes('These Python and shell checks mirror the QA security and syntax surface in `status-tests.yml`'));
+  assert.ok(source.includes('python3 -m py_compile .github/qa/agent/*.py .github/scripts/qa-fix-agent.py .github/scripts/validate-qa-fix-patch.py'), 'mandatory step 5 must compile the patch validator');
+});
+
+test('AI Maintenance Bootstrap explicitly inventories the Python QA harness and tests', () => {
+  const requiredPaths = [
+    '.github/qa/agent/dns_sinkhole.py',
+    '.github/qa/agent/litellm_relay.py',
+    '.github/qa/agent/mock_proxy.py',
+    '.github/qa/agent/run_explorer.py',
+    '.github/qa/agent/run-sandbox.sh',
+    '.github/scripts/qa-fix-agent.py',
+    '.github/scripts/validate-qa-fix-patch.py',
+    'tests/qa_dns_sinkhole_test.py',
+    'tests/qa_fix_agent_test.py',
+    'tests/qa_fix_patch_validator_test.py',
+    'tests/qa_litellm_relay_test.py',
+  ];
+
+  for (const path of requiredPaths) {
+    assert.ok(bootstrapSource.includes('`' + path + '`'), `Bootstrap review must explicitly read ${path}`);
+  }
 });
 
 test('AI Auto Fix assigns PRs only from the optional trusted reporter input', () => {
