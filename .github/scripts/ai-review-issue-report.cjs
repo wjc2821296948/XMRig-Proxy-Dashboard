@@ -19,7 +19,7 @@ function extractFinalReport(sessionJsonl) {
 
   for (const entry of messages.reverse()) {
     const content = entry.data.content.trim();
-    if (content.length >= 80 && /^#\s+.*(?:Report|审查报告)/im.test(content)
+    if (/^#\s+.*(?:Report|审查报告)/im.test(content)
       && /^##\s+.*Findings|^##\s+\d+\..*Findings/im.test(content)) {
       return content;
     }
