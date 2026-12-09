@@ -117,7 +117,7 @@ tools:
     - npm test
     - node --check
     - python3 -m unittest discover -s tests -p qa_*_test.py
-    - python3 -m py_compile .github/qa/agent/*.py .github/scripts/qa-fix-agent.py
+    - python3 -m py_compile .github/qa/agent/*.py .github/scripts/qa-fix-agent.py .github/scripts/validate-qa-fix-patch.py
     - bash -n .github/qa/agent/run-sandbox.sh
     - node --version
     - git status
