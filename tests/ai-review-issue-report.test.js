@@ -43,6 +43,18 @@ test('extracts the final Markdown report but never reasoning text', () => {
   assert.doesNotMatch(report, /private reasoning/);
 });
 
+test('extracts a compact final report when both required Markdown headings are present', () => {
+  const content = '# AI Review Report\n\n## Findings\n\nNo actionable findings.';
+  assert.ok(content.length < 80, 'fixture must remain below the former minimum length');
+
+  const session = JSON.stringify({
+    type: 'assistant.message',
+    data: { type: 'text', content },
+  });
+
+  assert.equal(extractFinalReport(session), content);
+});
+
 test('counts unique actionable findings only inside the Findings section', () => {
   const report = [
     '## 4. Findings',
