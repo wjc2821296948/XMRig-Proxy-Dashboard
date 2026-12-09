@@ -43,7 +43,7 @@ import { registerSnapshotExport } from "./snapshot-export.js";
 import { clearMetricHistory, getMetricHistory, recordMetricSample } from "./metrics-history.js";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "./offline-snapshot.js";
 import { applyLocale, setLocalizedText, translateUiText } from "./i18n-ui.js";
-import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings } from "./alert-preferences.js";
+import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings, alertCooldownSeconds } from "./alert-preferences.js";
 import { transitionAlertState } from "./alert-rules.js";
 import {
   getBrowserNotificationPermission,
@@ -1324,7 +1324,7 @@ function openSettingsModal(selectedProfileId = null) {
                 </div>
                 <div class="input-group">
                   <label class="input-label" for="sAlertCooldown">告警冷却时间（秒）</label>
-                  <input class="input-field" type="number" id="sAlertCooldown" min="0" max="86400" step="1" value="${escapeHtml(alertSettings.cooldownMs / 1000)}" placeholder="0 表示不等待" required>
+                  <input class="input-field" type="number" id="sAlertCooldown" min="0" max="86400" step="1" value="${escapeHtml(alertCooldownSeconds(alertSettings.cooldownMs))}" placeholder="0 表示不等待" required>
                   <span class="input-hint">同一告警再次触发前的最短间隔；0 表示不等待。</span>
                 </div>
               </div>
