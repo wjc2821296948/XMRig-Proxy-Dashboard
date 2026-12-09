@@ -85,6 +85,22 @@ test('AI Auto Fix Bash allowlist is explicit and matches the compiled lock polic
   assert.match(source, /Do not chain commands with `&&`, `\|\|`, `;`, or pipes\./);
 });
 
+test('AI Auto Fix does not explicitly allow shell-based file or commit mutation', () => {
+  const sourceCommands = parseFrontmatterSequence(source, 'bash');
+  const compiledCommands = parseCompiledBashAllowlist(lock);
+
+  for (const command of ['sed', 'git add', 'git commit']) {
+    assert.ok(!sourceCommands.includes(command), `source must not explicitly allow ${command}`);
+  }
+  assert.ok(!compiledCommands.includes('sed'), 'compiled policy must not expose in-place sed editing');
+  assert.match(source, /do not use in-place shell editing such as `sed -i`/);
+  assert.match(source, /do not invoke `git add` or `git commit` from Bash/);
+  assert.match(source, /Let the configured `create_pull_request` safe output package the approved patch/);
+  assert.ok(compiledCommands.includes('git add:*'), 'gh-aw injects parameterized git add for create-pull-request safe output');
+  assert.ok(compiledCommands.includes('git commit:*'), 'gh-aw injects parameterized git commit for create-pull-request safe output');
+  assert.match(source, /does not claim those compiler-injected local capabilities are technically unavailable/);
+});
+
 test('AI Auto Fix runs the Python QA and shell checks required by Dashboard CI', () => {
   const sourceCommands = parseFrontmatterSequence(source, 'bash');
   const compiledCommands = parseCompiledBashAllowlist(lock);
