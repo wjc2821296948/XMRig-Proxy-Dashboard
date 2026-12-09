@@ -30,6 +30,27 @@ function resolveStorage(storageRef) {
   }
 }
 
+/**
+ * Seconds value rendered into the settings modal's cooldown input.
+ *
+ * `loadAlertSettings()` normalizes persisted preferences, so a normally
+ * saved entry always yields whole milliseconds. A manually edited or
+ * partially written key can still hold a missing, non-numeric, negative,
+ * or sub-second cooldown, and the input is declared `step="1"`, so it must
+ * always show a whole number of seconds: a fractional value survives in the
+ * DOM but fails `stepMismatch`, while a non-numeric one is sanitized to the
+ * empty string of a required field. Either state blocks "保存告警设置" until
+ * the operator guesses the previous value. Normalizing here reuses the
+ * single `normalizeAlertConfig` implementation, which applies the documented
+ * default cooldown and keeps the result inside its documented bound.
+ *
+ * @param {unknown} cooldownMs persisted cooldown in milliseconds
+ * @returns {number} whole seconds inside the input's 0-86400 range
+ */
+export function alertCooldownSeconds(cooldownMs) {
+  return Math.floor(normalizeAlertConfig({ cooldownMs }).cooldownMs / 1000);
+}
+
 /** Load browser-local alert thresholds without ever reading connection credentials. */
 export function loadAlertSettings(storageRef) {
   const storage = resolveStorage(storageRef);
