@@ -75,6 +75,11 @@ function parseFindingCounts(report, noopMessage = '') {
     const hasExplicitLabel = /^(?:\*\*[CHML]\s*[-–—:]?\s*\d+\b|[CHML]\s*[-–—:]?\s*\d+\b)/i.test(value);
     if (!hasExplicitLabel) return;
     hasFinding = true;
+    const id = value.match(/^(?:\*\*)?([CHML])\s*[-–—:]?\s*(\d+)\b/i);
+    if (id) {
+      idSets[id[1].toUpperCase()].add(id[2]);
+      return;
+    }
     const key = severityKey(severity);
     if (key) fallbackItems.add(key + ':' + value);
     else counts.unclassified += 1;
@@ -123,7 +128,10 @@ function parseFindingCounts(report, noopMessage = '') {
     if (!line.trim() || /^\s*(?:```|~~~)/.test(line) || /^\s*<!--/.test(line)) continue;
     if (/^\s{2,}\S/.test(line) && hasFinding) continue;
     if (severityTableSeen) continue;
-    if (severity && severity !== 'informational') paragraph.push(line.trim());
+    const hasExplicitFindingId = /^(?:\*\*)?[CHML]\s*[-–—:]?\s*\d+\b/i.test(line.trim());
+    if ((severity && severity !== 'informational') || (!severity && hasExplicitFindingId)) {
+      paragraph.push(line.trim());
+    }
   }
   flushParagraph();
   counts.critical = idSets.C.size;
