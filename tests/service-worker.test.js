@@ -67,6 +67,7 @@ function createHarness(options = {}) {
     `${CACHE_PREFIX}v3`,
     `${CACHE_PREFIX}v4`,
     `${CACHE_PREFIX}app-shell-v2`,
+    `${CACHE_PREFIX}app-shell-v3`,
     `${CACHE_PREFIX}app-shell-v0`,
     `${CACHE_PREFIX}app-shell-v1`,
     "unrelated-cache",
@@ -430,10 +431,11 @@ test("activation deletes only obsolete dashboard shell caches and claims clients
     `${CACHE_PREFIX}v2`,
     `${CACHE_PREFIX}v3`,
     `${CACHE_PREFIX}v4`,
+    `${CACHE_PREFIX}app-shell-v2`,
     `${CACHE_PREFIX}app-shell-v0`,
     `${CACHE_PREFIX}app-shell-v1`,
   ]);
-  assert.ok(!harness.calls.deleted.includes(`${CACHE_PREFIX}app-shell-v2`), "the active cache must be retained");
+  assert.ok(!harness.calls.deleted.includes(`${CACHE_PREFIX}app-shell-v3`), "the active cache must be retained");
   assert.ok(!harness.calls.deleted.includes("unrelated-cache"), "unrelated caches must be retained");
   assert.equal(harness.flags.claimed, true);
 });
