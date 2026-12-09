@@ -26,7 +26,7 @@ test("all persisted alert values are escaped before insertion into HTML attribut
   assert.ok(main.includes('value="${escapeHtml(alertSettings.minimumHashrateKhS ?? "")}"'));
   assert.ok(main.includes('value="${escapeHtml(alertSettings.minimumMiners ?? "")}"'));
   assert.ok(main.includes('value="${escapeHtml(alertSettings.maximumRejectedSharePercent ?? "")}"'));
-  assert.ok(main.includes('value="${escapeHtml(alertSettings.cooldownMs / 1000)}"'));
+  assert.ok(main.includes('value="${escapeHtml(alertCooldownSeconds(alertSettings.cooldownMs))}"'));
 });
 
 test("saving thresholds preserves the browser notification opt-in", () => {

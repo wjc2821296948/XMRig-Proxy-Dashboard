@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings } from "../src/alert-preferences.js";
+import { alertCooldownSeconds, loadAlertSettings, readOptionalThresholdInput, saveAlertSettings } from "../src/alert-preferences.js";
 import { DEFAULT_ALERT_COOLDOWN_MS } from "../src/alert-rules.js";
 
 class MemoryStorage {
@@ -61,6 +61,24 @@ test("malformed stored preferences safely fall back to defaults", () => {
     cooldownMs: DEFAULT_ALERT_COOLDOWN_MS,
     notificationsEnabled: false,
   });
+});
+
+test("cooldown seconds rendered into the settings input stay a whole number inside the documented range", () => {
+  assert.equal(alertCooldownSeconds(DEFAULT_ALERT_COOLDOWN_MS), 300);
+  assert.equal(alertCooldownSeconds(86400000), 86400);
+  assert.equal(alertCooldownSeconds(45000), 45);
+  assert.equal(alertCooldownSeconds(0), 0);
+  // Round up so rendering the integer cannot shorten the configured minimum cooldown.
+  assert.equal(alertCooldownSeconds(1234), 2);
+  assert.equal(alertCooldownSeconds(1), 1);
+  // A missing or malformed persisted value falls back to the documented
+  // default instead of leaving the required cooldown field unrenderable.
+  assert.equal(alertCooldownSeconds(undefined), 300);
+  assert.equal(alertCooldownSeconds(null), 300);
+  assert.equal(alertCooldownSeconds(Number.NaN), 300);
+  assert.equal(alertCooldownSeconds(-1000), 300);
+  assert.equal(alertCooldownSeconds("60000"), 300);
+  assert.equal(alertCooldownSeconds(99999999999), 300);
 });
 
 test("storage failures return defaults or a failed save result", () => {
