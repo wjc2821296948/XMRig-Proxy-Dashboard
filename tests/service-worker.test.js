@@ -67,6 +67,7 @@ function createHarness(options = {}) {
     `${CACHE_PREFIX}v3`,
     `${CACHE_PREFIX}v4`,
     `${CACHE_PREFIX}app-shell-v2`,
+    `${CACHE_PREFIX}app-shell-v3`,
     `${CACHE_PREFIX}app-shell-v0`,
     `${CACHE_PREFIX}app-shell-v1`,
     "unrelated-cache",
@@ -161,10 +162,30 @@ test("install precaches every existing app-shell asset, including i18n and netwo
   assert.ok(harness.calls.addAll.includes("./src/offline-snapshot.js"));
   assert.ok(harness.calls.addAll.includes("./index.html"));
   assert.equal(harness.flags.skipWaiting, true);
-  assert.ok(harness.calls.open.every(name => name === `${CACHE_PREFIX}app-shell-v2`));
+  assert.ok(harness.calls.open.every(name => name === `${CACHE_PREFIX}app-shell-v3`));
   assert.ok(harness.calls.addAll.includes("./icons/pwa-192.png"));
   assert.ok(harness.calls.addAll.includes("./icons/pwa-512.png"));
   assert.ok(harness.calls.addAll.includes("./icons/apple-touch-icon-180.png"));
+  assert.ok(harness.calls.addAll.includes("./src/advanced-history-chart.js"));
+  assert.ok(harness.calls.addAll.includes("./vendor/uplot/uPlot.iife.min.js"));
+  assert.ok(harness.calls.addAll.includes("./vendor/uplot/uPlot.min.css"));
+});
+
+test("offline interactive chart module and local uPlot assets are served from the app-shell cache", async () => {
+  const harness = createHarness({ fetchError: new Error("offline") });
+  await harness.runLifecycle("install");
+
+  for (const path of [
+    "./src/advanced-history-chart.js",
+    "./vendor/uplot/uPlot.iife.min.js",
+    "./vendor/uplot/uPlot.min.css",
+  ]) {
+    const url = new URL(path, SCOPE).href;
+    const result = await harness.runFetch({ method: "GET", mode: "cors", url });
+
+    assert.equal(result.intercepted, true, `${path} must be intercepted`);
+    assert.equal(result.response.body, `cached:${path}`);
+  }
 });
 
 test("installation fails rather than activating a partial app shell", async () => {
@@ -410,10 +431,11 @@ test("activation deletes only obsolete dashboard shell caches and claims clients
     `${CACHE_PREFIX}v2`,
     `${CACHE_PREFIX}v3`,
     `${CACHE_PREFIX}v4`,
+    `${CACHE_PREFIX}app-shell-v2`,
     `${CACHE_PREFIX}app-shell-v0`,
     `${CACHE_PREFIX}app-shell-v1`,
   ]);
-  assert.ok(!harness.calls.deleted.includes(`${CACHE_PREFIX}app-shell-v2`), "the active cache must be retained");
+  assert.ok(!harness.calls.deleted.includes(`${CACHE_PREFIX}app-shell-v3`), "the active cache must be retained");
   assert.ok(!harness.calls.deleted.includes("unrelated-cache"), "unrelated caches must be retained");
   assert.equal(harness.flags.claimed, true);
 });
