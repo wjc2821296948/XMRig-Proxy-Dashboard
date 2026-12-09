@@ -48,7 +48,7 @@ function resolveStorage(storageRef) {
  * @returns {number} whole seconds inside the input's 0-86400 range
  */
 export function alertCooldownSeconds(cooldownMs) {
-  return Math.floor(normalizeAlertConfig({ cooldownMs }).cooldownMs / 1000);
+  return Math.ceil(normalizeAlertConfig({ cooldownMs }).cooldownMs / 1000);
 }
 
 /** Load browser-local alert thresholds without ever reading connection credentials. */

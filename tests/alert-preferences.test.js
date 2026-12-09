@@ -68,8 +68,9 @@ test("cooldown seconds rendered into the settings input stay a whole number insi
   assert.equal(alertCooldownSeconds(86400000), 86400);
   assert.equal(alertCooldownSeconds(45000), 45);
   assert.equal(alertCooldownSeconds(0), 0);
-  // Sub-second precision cannot be expressed by the step="1" input.
-  assert.equal(alertCooldownSeconds(1234), 1);
+  // Round up so rendering the integer cannot shorten the configured minimum cooldown.
+  assert.equal(alertCooldownSeconds(1234), 2);
+  assert.equal(alertCooldownSeconds(1), 1);
   // A missing or malformed persisted value falls back to the documented
   // default instead of leaving the required cooldown field unrenderable.
   assert.equal(alertCooldownSeconds(undefined), 300);
