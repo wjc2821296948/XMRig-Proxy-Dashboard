@@ -98,7 +98,7 @@ test('AI Auto Fix runs the Python QA and shell checks required by Dashboard CI',
     assert.ok(sourceCommands.includes(command), `source is missing QA check: ${command}`);
     assert.ok(compiledCommands.includes(command), `compiled lock is missing QA check: ${command}`);
   }
-  assert.ok(source.includes('These Python and shell checks mirror the QA security and syntax surface in status-tests.yml'));
+  assert.ok(source.includes('These Python and shell checks mirror the QA security and syntax surface in `status-tests.yml`'));
 });
 
 test('AI Maintenance Bootstrap explicitly inventories the Python QA harness and tests', () => {
