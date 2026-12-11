@@ -1291,6 +1291,61 @@ a:focus-visible,
 .toast-error { background: var(--accent-red); color: var(--text-on-accent-red); }
 
 /* ==========================================================================
+   Keyboard Shortcuts Help Modal
+   ========================================================================== */
+.shortcuts-help-modal {
+  max-width: 480px;
+}
+
+.shortcuts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+}
+
+.shortcuts-table th,
+.shortcuts-table td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.shortcuts-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.shortcuts-table td.key {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--accent-copper);
+  white-space: nowrap;
+  width: 120px;
+}
+
+.shortcuts-table td.group {
+  color: var(--text-muted);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  width: 80px;
+}
+
+.shortcuts-table tbody tr:hover {
+  background: var(--bg-secondary);
+}
+
+/* Highlighted chart point */
+.hashrate-chart .chart-point.highlighted {
+  r: 8;
+  stroke-width: 3;
+  filter: drop-shadow(0 0 6px var(--accent-copper));
+}
+
+/* ==========================================================================
    Responsive
    ========================================================================== */
 @media (max-width: 768px) {

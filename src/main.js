@@ -1,10 +1,10 @@
-/**
- * main.js – Application bootstrap and core logic.
+﻿/**
+ * main.js 鈥?Application bootstrap and core logic.
  *
  * Responsibilities:
  *  1. Load saved configuration (API URL + Token) from storage.
- *  2. If missing → show connection form.
- *  3. If present → fetch data and render dashboard.
+ *  2. If missing 鈫?show connection form.
+ *  3. If present 鈫?fetch data and render dashboard.
  *  4. Set up auto-refresh interval (10s).
  *  5. Wire UI events: Settings, Logout, Connect form.
  */
@@ -14,6 +14,7 @@ import { initializeDashboard } from "./dashboard-bootstrap.js";
 import { registerManualRefresh } from "./manual-refresh.js";
 import { registerVisibilityRefresh } from "./visibility-refresh.js";
 import { registerVisiblePolling } from "./visible-polling.js";
+import { registerKeyboardShortcuts } from "./keyboard-shortcuts.js";
 import {
   loadConfig, clearConfig, getConfig, consumeConfigCleanupWarning, consumeStorageRecoveryWarning,
   loadProfiles, getProfileById, saveProfile, deleteProfile, setActiveProfile,
@@ -40,7 +41,7 @@ import { escapeHtml } from "./escape-html.js";
 import { formatLoadAverage } from "./load-average.js";
 import { createBackgroundUploadGuard } from "./background-upload-guard.js";
 import { registerSnapshotExport } from "./snapshot-export.js";
-import { clearMetricHistory, getMetricHistory, recordMetricSample } from "./metrics-history.js";
+import { clearMetricHistory, getMetricHistory, recordMetricSample, getAllSamples, getSamplesInRange } from "./metrics-history.js";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "./offline-snapshot.js";
 import { applyLocale, setLocalizedText, translateUiText } from "./i18n-ui.js";
 import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings, alertCooldownSeconds } from "./alert-preferences.js";
@@ -69,7 +70,7 @@ function processLocalAlerts(data) {
 function clearConfigWithWarning({ showWarning = true } = {}) {
   const cleared = clearConfig();
   if (!cleared && showWarning) {
-    showToast("浏览器拒绝清理部分连接状态；请清理此站点的浏览数据后重试", "error");
+    showToast("娴忚鍣ㄦ嫆缁濇竻鐞嗛儴鍒嗚繛鎺ョ姸鎬侊紱璇锋竻鐞嗘绔欑偣鐨勬祻瑙堟暟鎹悗閲嶈瘯", "error");
   }
   return cleared;
 }
@@ -93,6 +94,19 @@ let advancedHistoryChartRenderId = 0;
 let alertTransitionState = {};
 let alertStateProfileId = null;
 const statusTracker = createStatusTracker();
+
+// Chart interaction state (persisted in sessionStorage)
+const CHART_SERIES_KEY = "chartSeriesVisibility";
+const CHART_TIME_RANGE_KEY = "chartTimeRange";
+let chartSeriesVisibility = [true, true, true, true, true, true]; // 10s, 1m, 15m, 1h, 12h, 24h
+let chartTimeRangeMs = 3600000; // default 1h
+const TIME_RANGE_OPTIONS = [
+  { value: 3600000, label: "1h" },
+  { value: 21600000, label: "6h" },
+  { value: 86400000, label: "24h" },
+  { value: 604800000, label: "7d" },
+];
+const SERIES_LABELS = ["10s", "1m", "15m", "1h", "12h", "24h"];
 
 function disposeAdvancedHistoryChart() {
   advancedHistoryChartRenderId += 1;
@@ -126,18 +140,18 @@ function getApiUrlValidationError(value) {
   return null;
 }
 
-function showApiUrlValidationError(reason, invalidMessage = "无效的 URL 格式") {
+function showApiUrlValidationError(reason, invalidMessage = "鏃犳晥鐨?URL 鏍煎紡") {
   const messages = {
     invalid: invalidMessage,
-    protocol: "API URL 必须使用 HTTP 或 HTTPS",
-    credentials: "请勿在 API URL 中填写用户名或密码",
+    protocol: "API URL 蹇呴』浣跨敤 HTTP 鎴?HTTPS",
+    credentials: "璇峰嬁鍦?API URL 涓～鍐欑敤鎴峰悕鎴栧瘑鐮?,
   };
   showToast(messages[reason] || invalidMessage, "error");
 }
 
 /* ==========================================================================
    Theme Management
-   The theme is owned by storage.js — never read or write localStorage
+   The theme is owned by storage.js 鈥?never read or write localStorage
    directly here.
    ========================================================================== */
 let systemThemeMediaQuery = null;
@@ -190,7 +204,7 @@ function syncSystemThemeListener(preference) {
 function applyThemePreference(preference, { persist = false } = {}) {
   const themePreference = ["dark", "light", "system"].includes(preference) ? preference : "dark";
   if (persist && !saveTheme(themePreference)) {
-    showToast("主题已切换，但浏览器存储不可用，刷新后不会保留该设置", "warning");
+    showToast("涓婚宸插垏鎹紝浣嗘祻瑙堝櫒瀛樺偍涓嶅彲鐢紝鍒锋柊鍚庝笉浼氫繚鐣欒璁剧疆", "warning");
   }
   applyResolvedTheme(resolveThemePreference(themePreference));
   syncSystemThemeListener(themePreference);
@@ -209,19 +223,19 @@ const MAX_BACKGROUND_IMAGE_EDGE = 1920;
 async function encodeBackgroundImageFile(file) {
   const supportedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
   if (!file || !supportedTypes.has(file.type)) {
-    throw new Error("请选择 PNG、JPG 或 WebP 图片");
+    throw new Error("璇烽€夋嫨 PNG銆丣PG 鎴?WebP 鍥剧墖");
   }
   if (file.size > MAX_BACKGROUND_FILE_BYTES) {
-    throw new Error("原始图片不能超过 10 MB");
+    throw new Error("鍘熷鍥剧墖涓嶈兘瓒呰繃 10 MB");
   }
   if (typeof createImageBitmap !== "function") {
-    throw new Error("当前浏览器不支持本地图片处理，请改用 HTTPS 图片链接");
+    throw new Error("褰撳墠娴忚鍣ㄤ笉鏀寔鏈湴鍥剧墖澶勭悊锛岃鏀圭敤 HTTPS 鍥剧墖閾炬帴");
   }
 
   const bitmap = await createImageBitmap(file);
   try {
     if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 40_000_000) {
-      throw new Error("图片尺寸过大，请先缩小图片后再上传");
+      throw new Error("鍥剧墖灏哄杩囧ぇ锛岃鍏堢缉灏忓浘鐗囧悗鍐嶄笂浼?);
     }
 
     let scale = Math.min(1, MAX_BACKGROUND_IMAGE_EDGE / bitmap.width, MAX_BACKGROUND_IMAGE_EDGE / bitmap.height);
@@ -230,7 +244,7 @@ async function encodeBackgroundImageFile(file) {
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
       const context = canvas.getContext("2d");
-      if (!context) throw new Error("无法处理图片，请改用 HTTPS 图片链接");
+      if (!context) throw new Error("鏃犳硶澶勭悊鍥剧墖锛岃鏀圭敤 HTTPS 鍥剧墖閾炬帴");
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
 
       for (const quality of [0.84, 0.74, 0.64, 0.54, 0.44]) {
@@ -245,7 +259,7 @@ async function encodeBackgroundImageFile(file) {
       }
       scale *= 0.8;
     }
-    throw new Error("压缩后图片仍然过大，请选择更小的图片");
+    throw new Error("鍘嬬缉鍚庡浘鐗囦粛鐒惰繃澶э紝璇烽€夋嫨鏇村皬鐨勫浘鐗?);
   } finally {
     bitmap.close?.();
   }
@@ -275,7 +289,83 @@ function toggleTheme() {
   const currentTheme = document.documentElement.getAttribute("data-theme") || "dark";
   const newTheme = currentTheme === "dark" ? "light" : "dark";
   applyThemePreference(newTheme, { persist: true });
-  showToast(`已切换到${newTheme === "dark" ? "深色" : "浅色"}模式`, "info");
+  showToast(`宸插垏鎹㈠埌${newTheme === "dark" ? "娣辫壊" : "娴呰壊"}妯″紡`, "info");
+}
+
+/**
+ * Show keyboard shortcuts help modal.
+ */
+function showHelp() {
+  // If a help modal is already open, close it
+  const existing = document.getElementById("shortcutsHelpModal");
+  if (existing) {
+    closeModal(existing);
+    return;
+  }
+
+  const modalHtml = `
+    <div class="modal-overlay" id="shortcutsHelpModal" role="dialog" aria-labelledby="shortcuts-help-title" aria-modal="true">
+      <div class="modal shortcuts-help-modal">
+        <div class="modal-header">
+          <h3 class="modal-title" id="shortcuts-help-title">閿洏蹇嵎閿?/h3>
+          <button class="modal-close" aria-label="鍏抽棴">&times;</button>
+        </div>
+        <div class="modal-body">
+          <table class="shortcuts-table">
+            <thead>
+              <tr>
+                <th>蹇嵎閿?/th>
+                <th>鍔熻兘</th>
+                <th>鍒嗙粍</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="key">R</td><td>鎵嬪姩鍒锋柊</td><td class="group">瀵艰埅</td></tr>
+              <tr><td class="key">? / Shift+/</td><td>鏄剧ず甯姪</td><td class="group">瀵艰埅</td></tr>
+              <tr><td class="key">Esc</td><td>鍏抽棴寮圭獥/閫夋嫨鍣?/td><td class="group">瀵艰埅</td></tr>
+              <tr><td class="key">Ctrl/Cmd + ,</td><td>鎵撳紑璁剧疆</td><td class="group">瀵艰埅</td></tr>
+              <tr><td class="key">T</td><td>鍒囨崲娣?娴呬富棰?/td><td class="group">瑙嗗浘</td></tr>
+              <tr><td class="key">1-6</td><td>楂樹寒绠楀姏鍥捐〃鏃堕棿绐楀彛</td><td class="group">鏁版嵁</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.body.insertAdjacentHTML("beforeend", modalHtml);
+  applyLocale();
+  const overlay = document.getElementById("shortcutsHelpModal");
+  requestAnimationFrame(() => overlay.classList.add("open"));
+
+  overlay.querySelector(".modal-close").addEventListener("click", () => closeModal(overlay));
+  overlay.addEventListener("click", e => { if (e.target === overlay) closeModal(overlay); });
+  const escHandler = e => { if (e.key === "Escape" && overlay.parentNode) closeModal(overlay); };
+  document.addEventListener("keydown", escHandler);
+  overlay._escHandler = escHandler;
+}
+
+/**
+ * Highlight a specific chart series (time window) in the hashrate chart.
+ * @param {number} index - 0-based index (0-5 for 10s, 1m, 15m, 1h, 12h, 24h)
+ */
+function highlightChartSeries(index) {
+  const points = document.querySelectorAll(".hashrate-chart .chart-point");
+  if (!points.length) return;
+
+  // Remove existing highlights
+  points.forEach((point, i) => {
+    point.classList.toggle("highlighted", i === index);
+  });
+
+  // Show a toast with the selected time window info
+  const timeLabels = ["10绉?, "1鍒嗛挓", "15鍒嗛挓", "1灏忔椂", "12灏忔椂", "24灏忔椂"];
+  if (index >= 0 && index < timeLabels.length) {
+    const point = points[index];
+    if (point) {
+      showToast(`楂樹寒: ${timeLabels[index]} (${point.dataset.value})`, "info", 1500);
+    }
+  }
 }
 
 /**
@@ -283,8 +373,8 @@ function toggleTheme() {
  * Kept as a single helper so both `initTheme`, `toggleTheme`, and the
  * settings-modal save branch call the same source of truth.
  *
- * The label goes through `setLocalizedText` — the same helper every other
- * dynamic label in this file uses — so the ribbon already shows the active
+ * The label goes through `setLocalizedText` 鈥?the same helper every other
+ * dynamic label in this file uses 鈥?so the ribbon already shows the active
  * locale instead of relying on the MutationObserver repair pass that runs
  * after a raw `textContent` assignment. This runs on every refresh, so a
  * direct assignment would momentarily repaint the untranslated Chinese
@@ -295,13 +385,13 @@ function toggleTheme() {
 function syncViewModeBadgeText(_theme) {
   const label = document.getElementById("viewModeBadgeText");
   if (!label) return;
-  setLocalizedText(label, "只读视图");
+  setLocalizedText(label, "鍙瑙嗗浘");
 }
 
 /**
  * Re-tint the header ribbon to reflect the current login state:
- *   - "connected" (green dot)   — a connection succeeded and we are live.
- *   - "disconnected" (yellow)   — no config saved, or the operator logged out.
+ *   - "connected" (green dot)   鈥?a connection succeeded and we are live.
+ *   - "disconnected" (yellow)   鈥?no config saved, or the operator logged out.
  * The status badge stays responsible for miner health (online/warning/offline);
  * the ribbon only answers "is the panel actually talking to *something*?"
  *
@@ -320,7 +410,7 @@ function setRibbonConnectState(state) {
 /**
  * Centralised disconnect sequence. Three callers used to repeat this
  * pattern (logout, auth failure in fetchAndRender, auth failure in
- * settings-save). Keeping it here makes the policy a single line —
+ * settings-save). Keeping it here makes the policy a single line 鈥?
  * e.g. the decision to keep or clear the write-access flag is now
  * documented in one place instead of scattered across the file.
  *
@@ -332,7 +422,7 @@ function setRibbonConnectState(state) {
  */
 function markDisconnected({ clearWriteAccess: shouldClear = false } = {}) {
   if (shouldClear && !clearWriteAccess()) {
-    showToast("无法保存写入权限状态：浏览器存储不可用", "warning");
+    showToast("鏃犳硶淇濆瓨鍐欏叆鏉冮檺鐘舵€侊細娴忚鍣ㄥ瓨鍌ㄤ笉鍙敤", "warning");
   }
   setRibbonConnectState("disconnected");
   // Only repaint the alt row when the persisted flag actually changed;
@@ -353,10 +443,10 @@ function markDisconnected({ clearWriteAccess: shouldClear = false } = {}) {
  */
 function applyProbeResult(state, showUnknownToast = true) {
   if (!saveWriteAccess(state === "unrestricted")) {
-    showToast("无法保存 Proxy 权限状态：浏览器存储不可用，刷新后可能需要重新检测", "warning");
+    showToast("鏃犳硶淇濆瓨 Proxy 鏉冮檺鐘舵€侊細娴忚鍣ㄥ瓨鍌ㄤ笉鍙敤锛屽埛鏂板悗鍙兘闇€瑕侀噸鏂版娴?, "warning");
   }
   if (state === "unknown" && showUnknownToast) {
-    showToast("无法确认 Proxy 写入权限，配置模式已禁用（请检查网络或 CORS）", "warning");
+    showToast("鏃犳硶纭 Proxy 鍐欏叆鏉冮檺锛岄厤缃ā寮忓凡绂佺敤锛堣妫€鏌ョ綉缁滄垨 CORS锛?, "warning");
   }
 }
 
@@ -401,7 +491,7 @@ let activeDashboardMode = "readonly";
 
 /**
  * Open the mode picker anchored to the header ribbon.
- * Idempotent — repeated calls while it is already open are no-ops so a
+ * Idempotent 鈥?repeated calls while it is already open are no-ops so a
  * stray re-open from the ESC handler cannot strand the popover open.
  */
 function openModePicker() {
@@ -483,16 +573,16 @@ function closeModePicker() {
 
 /**
  * Build the picker DOM once and re-use the node across opens. The
- * "active" and "alternative" rows are static text — only their state
- * classes flip based on the persisted write-access flag — so there is
+ * "active" and "alternative" rows are static text 鈥?only their state
+ * classes flip based on the persisted write-access flag 鈥?so there is
  * nothing in the picker that needs to be re-rendered per open.
  *
  * @returns {HTMLElement}
  */
 function buildModePicker() {
-  const labelActive = "只读视图";
-  const labelAlt    = "配置模式";
-  const title       = "选择模式";
+  const labelActive = "鍙瑙嗗浘";
+  const labelAlt    = "閰嶇疆妯″紡";
+  const title       = "閫夋嫨妯″紡";
 
   const wrap = document.createElement("div");
   wrap.className = "mode-picker";
@@ -511,7 +601,7 @@ function buildModePicker() {
   document.body.appendChild(wrap);
 
   // Wire the alt row's behavior. The active row is intentionally
-  // non-interactive (no listener) — clicking it does nothing, and the
+  // non-interactive (no listener) 鈥?clicking it does nothing, and the
   // cursor:default styling in CSS carries that intent.
   const altRow = wrap.querySelector('.mode-picker-item[data-mode="config"]');
   altRow.addEventListener("click", () => onAltModeRowClicked(altRow));
@@ -537,9 +627,9 @@ function positionModePicker() {
 
 /**
  * Click handler for the alternative-mode row. Two outcomes:
- *  - writeAccess = true  → the row was styled .is-enabled; switch the
+ *  - writeAccess = true  鈫?the row was styled .is-enabled; switch the
  *    dashboard into config mode and close the picker.
- *  - writeAccess = false → the row was styled .is-disabled; do nothing
+ *  - writeAccess = false 鈫?the row was styled .is-disabled; do nothing
  *    (the native title= tooltip already explains the restriction).
  */
 function onAltModeRowClicked(row) {
@@ -565,7 +655,7 @@ function syncModePickerAltRow() {
   } else {
     altRow.classList.add("is-disabled");
     altRow.setAttribute("aria-disabled", "true");
-    altRow.title = "本 Proxy 启用了 restricted 模式，需在 XMRig-Proxy 配置文件中将 \"restricted\" 设为 false 才能切换";
+    altRow.title = "鏈?Proxy 鍚敤浜?restricted 妯″紡锛岄渶鍦?XMRig-Proxy 閰嶇疆鏂囦欢涓皢 \"restricted\" 璁句负 false 鎵嶈兘鍒囨崲";
   }
 }
 
@@ -595,17 +685,17 @@ function switchDashboardMode(mode) {
   activeDashboardMode = mode;
   if (mode === "readonly") {
     // Re-render the dashboard with the last successful /1/summary payload
-    // by re-fetching — keeps the chart, cards, and status all in sync
+    // by re-fetching 鈥?keeps the chart, cards, and status all in sync
     // without us having to cache the data elsewhere.
-    showToast("已切换到只读视图", "info");
+    showToast("宸插垏鎹㈠埌鍙瑙嗗浘", "info");
     fetchAndRender().then(() => {
       if (getConfig() && activeDashboardMode === "readonly") startAutoRefresh();
     }).catch(() => {
-      showToast("无法恢复只读视图，请刷新页面", "error");
+      showToast("鏃犳硶鎭㈠鍙瑙嗗浘锛岃鍒锋柊椤甸潰", "error");
     });
   } else if (mode === "config") {
     stopAutoRefresh();
-    showToast("配置模式 — 占位 (即将推出)", "info");
+    showToast("閰嶇疆妯″紡 鈥?鍗犱綅 (鍗冲皢鎺ㄥ嚭)", "info");
     renderConfigPlaceholder();
   }
 }
@@ -618,13 +708,13 @@ function switchDashboardMode(mode) {
 function renderConfigPlaceholder() {
   els.dashboard.innerHTML = `
     <div class="config-panel config-mode-placeholder" role="region" aria-labelledby="config-mode-title">
-      <p class="config-eyebrow">配置模式</p>
-      <h2 id="config-mode-title" class="config-title">配置模式即将推出</h2>
+      <p class="config-eyebrow">閰嶇疆妯″紡</p>
+      <h2 id="config-mode-title" class="config-title">閰嶇疆妯″紡鍗冲皢鎺ㄥ嚭</h2>
       <p style="font-size:0.75rem;color:var(--text-secondary);text-align:center;margin-bottom:1rem;">
-        将在下一阶段提供 XMRig-Proxy <code>/1/config</code> 的可视化编辑与 <code>PUT /1/config</code> 保存。
+        灏嗗湪涓嬩竴闃舵鎻愪緵 XMRig-Proxy <code>/1/config</code> 鐨勫彲瑙嗗寲缂栬緫涓?<code>PUT /1/config</code> 淇濆瓨銆?
       </p>
       <div class="config-actions">
-        <button class="btn btn-secondary" id="backToReadonly">返回只读视图</button>
+        <button class="btn btn-secondary" id="backToReadonly">杩斿洖鍙瑙嗗浘</button>
       </div>
     </div>
   `;
@@ -643,29 +733,29 @@ function renderConnectForm(prefill = {}) {
   const { apiUrl = "", apiToken = "", remember = true } = prefill;
   els.dashboard.innerHTML = `
     <div class="config-panel" role="dialog" aria-labelledby="connect-title">
-      <p class="config-eyebrow">只读监控面板</p>
-      <h2 id="connect-title" class="config-title">连接 XMRig Proxy</h2>
+      <p class="config-eyebrow">鍙鐩戞帶闈㈡澘</p>
+      <h2 id="connect-title" class="config-title">杩炴帴 XMRig Proxy</h2>
       <div class="input-group">
         <label class="input-label" for="apiUrlInput">API URL</label>
         <input type="url" class="input-field" id="apiUrlInput" placeholder="http://your-proxy:8080/1/summary" value="${escapeHtml(apiUrl)}" required autocomplete="url">
       </div>
       <div class="input-group">
-        <label class="input-label" for="apiTokenInput">Access Token <span class="input-label-suffix">· 只读</span></label>
-        <input type="password" class="input-field" id="apiTokenInput" placeholder="留空表示无需 Token" value="${escapeHtml(apiToken)}" autocomplete="password">
+        <label class="input-label" for="apiTokenInput">Access Token <span class="input-label-suffix">路 鍙</span></label>
+        <input type="password" class="input-field" id="apiTokenInput" placeholder="鐣欑┖琛ㄧず鏃犻渶 Token" value="${escapeHtml(apiToken)}" autocomplete="password">
       </div>
       <div class="checkbox-group">
         <input type="checkbox" id="rememberMe" ${remember ? "checked" : ""}>
-        <label for="rememberMe">记住我 (localStorage)</label>
+        <label for="rememberMe">璁颁綇鎴?(localStorage)</label>
       </div>
       <div class="config-actions">
-        <button class="btn" id="connectBtn">连接</button>
+        <button class="btn" id="connectBtn">杩炴帴</button>
       </div>
       <p class="config-disclaimer">
-        本面板为只读视图 — Proxy 配置请直接在服务端修改
-        <span class="config-disclaimer-meta">(HTTP API 受 <code>restricted</code> 控制)</span>
+        鏈潰鏉夸负鍙瑙嗗浘 鈥?Proxy 閰嶇疆璇风洿鎺ュ湪鏈嶅姟绔慨鏀?
+        <span class="config-disclaimer-meta">(HTTP API 鍙?<code>restricted</code> 鎺у埗)</span>
       </p>
       <p class="config-disclaimer-sub">
-        所有数据仅保存在浏览器本地，部署服务器无法访问。
+        鎵€鏈夋暟鎹粎淇濆瓨鍦ㄦ祻瑙堝櫒鏈湴锛岄儴缃叉湇鍔″櫒鏃犳硶璁块棶銆?
       </p>
     </div>
   `;
@@ -686,11 +776,11 @@ async function handleConnect() {
   const remember = document.getElementById("rememberMe").checked;
 
   if (/[\u0000-\u001F\u007F]/.test(token)) {
-    showToast("Token 不能包含控制字符", "error");
+    showToast("Token 涓嶈兘鍖呭惈鎺у埗瀛楃", "error");
     return;
   }
   if (!url) {
-    showToast("请输入 API URL", "error");
+    showToast("璇疯緭鍏?API URL", "error");
     return;
   }
 
@@ -704,7 +794,7 @@ async function handleConnect() {
   const connectButton = document.getElementById("connectBtn");
   if (connectButton) {
     connectButton.disabled = true;
-    connectButton.textContent = "连接中...";
+    connectButton.textContent = "杩炴帴涓?..";
   }
 
   try {
@@ -722,8 +812,8 @@ async function handleConnect() {
   });
   if (!savedProfile) {
     showToast(storageFailureMessage(
-      "浏览器存储不可用或空间不足，连接配置未保存。请检查存储设置后重试",
-      "连接配置保存失败，而且浏览器存储未能完整恢复之前的状态。部分配置可能不一致，请清理此站点的浏览数据后重新配置",
+      "娴忚鍣ㄥ瓨鍌ㄤ笉鍙敤鎴栫┖闂翠笉瓒筹紝杩炴帴閰嶇疆鏈繚瀛樸€傝妫€鏌ュ瓨鍌ㄨ缃悗閲嶈瘯",
+      "杩炴帴閰嶇疆淇濆瓨澶辫触锛岃€屼笖娴忚鍣ㄥ瓨鍌ㄦ湭鑳藉畬鏁存仮澶嶄箣鍓嶇殑鐘舵€併€傞儴鍒嗛厤缃彲鑳戒笉涓€鑷达紝璇锋竻鐞嗘绔欑偣鐨勬祻瑙堟暟鎹悗閲嶆柊閰嶇疆",
     ), "error");
     return;
   }
@@ -731,7 +821,7 @@ async function handleConnect() {
   // Show loading skeleton
   disposeAdvancedHistoryChart();
   renderSkeleton(els.dashboard, 6);
-  els.statusBadge.textContent = "连接中...";
+  els.statusBadge.textContent = "杩炴帴涓?..";
   els.statusBadge.className = "status-badge status-warning";
 
   try {
@@ -742,12 +832,12 @@ async function handleConnect() {
     const summaryPromise  = request("/1/summary");
     const probePromise    = probeWriteAccess();
     const data = await summaryPromise;
-    showToast("连接成功", "success");
+    showToast("杩炴帴鎴愬姛", "success");
     renderDashboard(data);
     // The probe result is persisted so the mode picker does not need to
     // re-probe on every render, and so it survives a tab refresh. We await
     // it here only to surface non-restricted failures (network/5xx) as a
-    // toast — "unknown" still disables the config-mode row but the
+    // toast 鈥?"unknown" still disables the config-mode row but the
     // operator gets a clear reason instead of a silent downgrade.
     applyProbeResult(await probePromise, /* showUnknownToast */ true);
     setRibbonConnectState("connected");
@@ -758,13 +848,13 @@ async function handleConnect() {
     if (err.status === 401 || err.status === 403) {
       clearConfigWithWarning();
       resetStatusTracker(statusTracker);
-      showToast("认证失败：Token 无效或已过期", "error");
+      showToast("璁よ瘉澶辫触锛歍oken 鏃犳晥鎴栧凡杩囨湡", "error");
     } else if (err.message.includes("timed out")) {
-      showToast("连接超时，请检查地址和网络", "error");
+      showToast("杩炴帴瓒呮椂锛岃妫€鏌ュ湴鍧€鍜岀綉缁?, "error");
     } else {
-      showToast(`连接失败: ${err.message}`, "error");
+      showToast(`杩炴帴澶辫触: ${err.message}`, "error");
     }
-    // Probe result is only stale on auth failure — the operator's token
+    // Probe result is only stale on auth failure 鈥?the operator's token
     // no longer matches the proxy, so any previously persisted write flag
     // belongs to a session we no longer trust. For other errors
     // (network, 5xx, timeout) we deliberately keep the old flag so a
@@ -777,7 +867,7 @@ async function handleConnect() {
     const currentButton = document.getElementById("connectBtn");
     if (currentButton) {
       currentButton.disabled = false;
-      currentButton.textContent = "连接";
+      currentButton.textContent = "杩炴帴";
     }
   }
 }
@@ -788,7 +878,7 @@ async function handleConnect() {
  */
 function renderSessionHashrateTrend(samples) {
   if (!Array.isArray(samples) || samples.length === 0) {
-    return '<p class="history-empty">等待有效的算力采样…</p>';
+    return '<p class="history-empty">绛夊緟鏈夋晥鐨勭畻鍔涢噰鏍封€?/p>';
   }
 
   const width = 840;
@@ -811,8 +901,8 @@ function renderSessionHashrateTrend(samples) {
 
   return `
     <svg class="session-hashrate-trend" viewBox="0 0 ${width} ${height}" role="img"
-         aria-label="最近 ${points.length} 次成功刷新的算力趋势">
-      <title>最近算力趋势（当前配置、本次页面会话）</title>
+         aria-label="鏈€杩?${points.length} 娆℃垚鍔熷埛鏂扮殑绠楀姏瓒嬪娍">
+      <title>鏈€杩戠畻鍔涜秼鍔匡紙褰撳墠閰嶇疆銆佹湰娆￠〉闈細璇濓級</title>
       <defs>
         <linearGradient id="sessionHashrateFill" x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stop-color="var(--accent-copper)" stop-opacity="0.35"/>
@@ -829,11 +919,11 @@ function renderSessionHashrateTrend(samples) {
       ${points.map((point, index) => `
         <circle class="history-chart-point" cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}"
                 r="${index === points.length - 1 ? 4.5 : 2.8}">
-          <title>${escapeHtml(formatHashrate(point.hashrate))} · ${escapeHtml(new Date(point.timestamp).toLocaleTimeString())}</title>
+          <title>${escapeHtml(formatHashrate(point.hashrate))} 路 ${escapeHtml(new Date(point.timestamp).toLocaleTimeString())}</title>
         </circle>
       `).join("")}
-      <text class="history-axis-label" x="${padding}" y="${height - 5}">较早</text>
-      <text class="history-axis-label" x="${width - padding}" y="${height - 5}" text-anchor="end">最近</text>
+      <text class="history-axis-label" x="${padding}" y="${height - 5}">杈冩棭</text>
+      <text class="history-axis-label" x="${width - padding}" y="${height - 5}" text-anchor="end">鏈€杩?/text>
     </svg>
   `;
 }
@@ -850,7 +940,7 @@ async function showAdvancedHistoryChart(samples, fallbackNodes) {
   const renderId = ++advancedHistoryChartRenderId;
   const mountController = new AbortController();
   advancedHistoryChartMountController = mountController;
-  status.textContent = "正在加载本地图表库…";
+  status.textContent = "姝ｅ湪鍔犺浇鏈湴鍥捐〃搴撯€?;
 
   try {
     advancedHistoryChartModulePromise ??= import("./advanced-history-chart.js").catch(error => {
@@ -870,16 +960,16 @@ async function showAdvancedHistoryChart(samples, fallbackNodes) {
 
     advancedHistoryChartCleanup = cleanup;
     status.textContent = samples.length < 2
-      ? "至少需要两次成功刷新才能绘制交互式趋势图。"
-      : "uPlot 交互式趋势图已启用；悬停可查看数据。";
+      ? "鑷冲皯闇€瑕佷袱娆℃垚鍔熷埛鏂版墠鑳界粯鍒朵氦浜掑紡瓒嬪娍鍥俱€?
+      : "uPlot 浜や簰寮忚秼鍔垮浘宸插惎鐢紱鎮仠鍙煡鐪嬫暟鎹€?;
   } catch {
     if (renderId !== advancedHistoryChartRenderId) return;
     advancedHistoryChartEnabled = false;
     restoreSessionHistoryFallback(container, fallbackNodes);
     button.setAttribute("aria-pressed", "false");
-    button.textContent = "重试交互式图表";
-    status.textContent = "增强图表加载失败，已恢复轻量图表。";
-    showToast("交互式图表加载失败，默认图表仍可使用", "warning");
+    button.textContent = "閲嶈瘯浜や簰寮忓浘琛?;
+    status.textContent = "澧炲己鍥捐〃鍔犺浇澶辫触锛屽凡鎭㈠杞婚噺鍥捐〃銆?;
+    showToast("浜や簰寮忓浘琛ㄥ姞杞藉け璐ワ紝榛樿鍥捐〃浠嶅彲浣跨敤", "warning");
   } finally {
     if (advancedHistoryChartMountController === mountController) {
       advancedHistoryChartMountController = null;
@@ -895,21 +985,21 @@ function initSessionHistoryChart(samples) {
 
   const fallbackNodes = Array.from(container.childNodes, node => node.cloneNode(true));
 
-  button.textContent = advancedHistoryChartEnabled ? "切换到轻量图表" : "启用交互式图表";
+  button.textContent = advancedHistoryChartEnabled ? "鍒囨崲鍒拌交閲忓浘琛? : "鍚敤浜や簰寮忓浘琛?;
   button.setAttribute("aria-pressed", String(advancedHistoryChartEnabled));
   button.addEventListener("click", () => {
     if (advancedHistoryChartEnabled) {
       advancedHistoryChartEnabled = false;
       disposeAdvancedHistoryChart();
       restoreSessionHistoryFallback(container, fallbackNodes);
-      status.textContent = "当前使用轻量 SVG 图表。";
-      button.textContent = "启用交互式图表";
+      status.textContent = "褰撳墠浣跨敤杞婚噺 SVG 鍥捐〃銆?;
+      button.textContent = "鍚敤浜や簰寮忓浘琛?;
       button.setAttribute("aria-pressed", "false");
       return;
     }
 
     advancedHistoryChartEnabled = true;
-    button.textContent = "切换到轻量图表";
+    button.textContent = "鍒囨崲鍒拌交閲忓浘琛?;
     button.setAttribute("aria-pressed", "true");
     void showAdvancedHistoryChart(samples, fallbackNodes);
   });
@@ -917,7 +1007,7 @@ function initSessionHistoryChart(samples) {
   if (advancedHistoryChartEnabled) {
     void showAdvancedHistoryChart(samples, fallbackNodes);
   } else {
-    status.textContent = "当前使用轻量 SVG 图表。";
+    status.textContent = "褰撳墠浣跨敤杞婚噺 SVG 鍥捐〃銆?;
   }
 }
 
@@ -933,20 +1023,20 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
   const sessionHashrateTrend = renderSessionHashrateTrend(historySamples);
   // Header info
   const status = stale
-    ? { cls: "status-warning", text: "离线缓存" }
+    ? { cls: "status-warning", text: "绂荤嚎缂撳瓨" }
     : getStatusInfo(data, statusTracker);
   els.statusBadge.textContent = status.text;
   els.statusBadge.className = `status-badge ${status.cls}`;
-  els.workerId.textContent = `Worker: ${data.worker_id || "未知"} | 版本: ${data.version || "未知"}`;
+  els.workerId.textContent = `Worker: ${data.worker_id || "鏈煡"} | 鐗堟湰: ${data.version || "鏈煡"}`;
   els.lastUpdate.textContent = stale
-    ? `缓存时间: ${new Date(cachedAt).toLocaleString()}`
+    ? `缂撳瓨鏃堕棿: ${new Date(cachedAt).toLocaleString()}`
     : new Date().toLocaleTimeString();
 
   // Re-sync the view-mode ribbon on every render. Defensive against any
   // race where initTheme() ran before this element existed in the DOM.
   syncViewModeBadgeText(document.documentElement.getAttribute("data-theme") || "dark");
   // A successful render is the strongest signal that we are talking to a
-  // live proxy — paint the ribbon green now (handleConnect also does this,
+  // live proxy 鈥?paint the ribbon green now (handleConnect also does this,
   // but a successful auto-refresh re-confirms it for any caller that
   // reached renderDashboard through fetchAndRender).
   setRibbonConnectState(stale ? "disconnected" : "connected");
@@ -958,9 +1048,9 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
     : [0,0,0,0,0,0];
   // Use a positive floor so an all-zero series never produces NaN coordinates.
   const maxHr = Math.max(...hashrates, 1);
-  const timeLabels = ["10秒", "1分钟", "15分钟", "1小时", "12小时", "24小时"];
+  const timeLabels = ["10绉?, "1鍒嗛挓", "15鍒嗛挓", "1灏忔椂", "12灏忔椂", "24灏忔椂"];
 
-  // Color palette for different time periods — pulled from CSS variables
+  // Color palette for different time periods 鈥?pulled from CSS variables
   // so light theme and any future theme can override them in one place.
   const chartColors = [
     "var(--chart-blue)",
@@ -1047,29 +1137,29 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
   const html = `
     <div class="grid">
       <div class="card">
-        <div class="card-title">当前算力</div>
+        <div class="card-title">褰撳墠绠楀姏</div>
         <div class="card-value highlight-green">${formatHashrate(hashrates[0])}</div>
-        <div class="card-label">10秒平均</div>
+        <div class="card-label">10绉掑钩鍧?/div>
         <div class="hashrate-chart">${lineChart}</div>
       </div>
 
       <div class="card">
-        <div class="card-title">活跃矿工</div>
+        <div class="card-title">娲昏穬鐭垮伐</div>
         <div class="card-value ${data.miners?.now > 0 ? "highlight-green" : "highlight-red"}">${formatNumber(data.miners?.now || 0)}</div>
-        <div class="card-label">峰值: ${formatNumber(data.miners?.max || 0)} 矿工</div>
+        <div class="card-label">宄板€? ${formatNumber(data.miners?.max || 0)} 鐭垮伐</div>
         <div class="progress-bar"><div class="progress-fill" style="width:${(data.miners?.max ? Math.min(100, Math.max(0, (data.miners.now || 0) / data.miners.max * 100)) : 0).toFixed(1)}%"></div></div>
       </div>
 
       <div class="card">
-        <div class="card-title">连接工人</div>
+        <div class="card-title">杩炴帴宸ヤ汉</div>
         <div class="card-value highlight-blue">${escapeHtml(data.workers || 0)}</div>
-        <div class="card-label">比率: ${upstreamRatio} 矿工/上游</div>
+        <div class="card-label">姣旂巼: ${upstreamRatio} 鐭垮伐/涓婃父</div>
       </div>
 
       <div class="card">
-        <div class="card-title">运行时间</div>
+        <div class="card-title">杩愯鏃堕棿</div>
         <div class="card-value">${formatUptime(data.uptime || 0)}</div>
-        <div class="card-label">自上次重启</div>
+        <div class="card-label">鑷笂娆￠噸鍚?/div>
       </div>
     </div>
 
@@ -1077,11 +1167,11 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
       <div class="card large-card history-card">
         <div class="history-chart-toolbar">
           <div>
-            <div class="card-title">会话算力趋势</div>
-            <div class="card-label">最近 30 次成功刷新 · 切换配置或重新连接后重置 · 仅保留在当前页面会话</div>
+            <div class="card-title">浼氳瘽绠楀姏瓒嬪娍</div>
+            <div class="card-label">鏈€杩?30 娆℃垚鍔熷埛鏂?路 鍒囨崲閰嶇疆鎴栭噸鏂拌繛鎺ュ悗閲嶇疆 路 浠呬繚鐣欏湪褰撳墠椤甸潰浼氳瘽</div>
           </div>
           <button class="history-chart-toggle" id="toggleAdvancedHistoryChart" type="button"
-                  aria-pressed="false">启用交互式图表</button>
+                  aria-pressed="false">鍚敤浜や簰寮忓浘琛?/button>
         </div>
         <div class="history-chart" id="sessionHistoryChart">${sessionHashrateTrend}</div>
         <p class="history-chart-status" id="sessionHistoryChartStatus" role="status" aria-live="polite"></p>
@@ -1090,51 +1180,51 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
 
     <div class="grid">
       <div class="card large-card">
-        <div class="card-title">算力表现</div>
+        <div class="card-title">绠楀姏琛ㄧ幇</div>
         <div class="metrics-grid">
-          <div class="metric-item"><div class="metric-value highlight-green">${formatHashrate(hashrates[0])}</div><div class="metric-label">10 秒</div></div>
-          <div class="metric-item"><div class="metric-value">${formatHashrate(hashrates[1])}</div><div class="metric-label">1 分钟</div></div>
-          <div class="metric-item"><div class="metric-value">${formatHashrate(hashrates[2])}</div><div class="metric-label">15 分钟</div></div>
-          <div class="metric-item"><div class="metric-value">${formatHashrate(hashrates[3])}</div><div class="metric-label">1 小时</div></div>
-          <div class="metric-item"><div class="metric-value">${formatHashrate(hashrates[4])}</div><div class="metric-label">12 小时</div></div>
-          <div class="metric-item"><div class="metric-value">${formatHashrate(hashrates[5])}</div><div class="metric-label">24 小时</div></div>
+          <div class="metric-item"><div class="metric-value highlight-green">${formatHashrate(hashrates[0])}</div><div class="metric-label">10 绉?/div></div>
+          <div class="metric-item"><div class="metric-value">${formatHashrate(hashrates[1])}</div><div class="metric-label">1 鍒嗛挓</div></div>
+          <div class="metric-item"><div class="metric-value">${formatHashrate(hashrates[2])}</div><div class="metric-label">15 鍒嗛挓</div></div>
+          <div class="metric-item"><div class="metric-value">${formatHashrate(hashrates[3])}</div><div class="metric-label">1 灏忔椂</div></div>
+          <div class="metric-item"><div class="metric-value">${formatHashrate(hashrates[4])}</div><div class="metric-label">12 灏忔椂</div></div>
+          <div class="metric-item"><div class="metric-value">${formatHashrate(hashrates[5])}</div><div class="metric-label">24 灏忔椂</div></div>
         </div>
       </div>
     </div>
 
     <div class="grid">
       <div class="card">
-        <div class="card-title">系统资源</div>
-        <div class="stat-row"><span class="stat-label">内存使用</span><span class="stat-value">${formatBytes(memUsed)} / ${formatBytes(memTotal)}</span></div>
+        <div class="card-title">绯荤粺璧勬簮</div>
+        <div class="stat-row"><span class="stat-label">鍐呭瓨浣跨敤</span><span class="stat-value">${formatBytes(memUsed)} / ${formatBytes(memTotal)}</span></div>
         <div class="progress-bar"><div class="progress-fill" style="width:${memPct}%"></div></div>
-        <div class="stat-row" style="margin-top:0.75rem"><span class="stat-label">RSS 内存</span><span class="stat-value">${formatBytes(data.resources?.memory?.resident_set_memory || 0)}</span></div>
-        <div class="stat-row"><span class="stat-label">负载均值</span><span class="stat-value">${formatLoadAverage(data.resources?.load_average)}</span></div>
-        <div class="stat-row"><span class="stat-label">CPU 核心</span><span class="stat-value">${escapeHtml(data.resources?.hardware_concurrency || "未知")}</span></div>
+        <div class="stat-row" style="margin-top:0.75rem"><span class="stat-label">RSS 鍐呭瓨</span><span class="stat-value">${formatBytes(data.resources?.memory?.resident_set_memory || 0)}</span></div>
+        <div class="stat-row"><span class="stat-label">璐熻浇鍧囧€?/span><span class="stat-value">${formatLoadAverage(data.resources?.load_average)}</span></div>
+        <div class="stat-row"><span class="stat-label">CPU 鏍稿績</span><span class="stat-value">${escapeHtml(data.resources?.hardware_concurrency || "鏈煡")}</span></div>
       </div>
 
       <div class="card">
-        <div class="card-title">上游矿池</div>
-        <div class="stat-row"><span class="stat-label">活跃</span><span class="stat-value highlight-green">${escapeHtml(data.upstreams?.active || 0)}</span></div>
-        <div class="stat-row"><span class="stat-label">休眠</span><span class="stat-value">${escapeHtml(data.upstreams?.sleep || 0)}</span></div>
-        <div class="stat-row"><span class="stat-label">错误</span><span class="stat-value ${(data.upstreams?.error || 0) > 0 ? "highlight-red" : ""}">${escapeHtml(data.upstreams?.error || 0)}</span></div>
-        <div class="stat-row"><span class="stat-label">总计</span><span class="stat-value">${escapeHtml(data.upstreams?.total || 0)}</span></div>
-        <div class="stat-row"><span class="stat-label">平均矿工/池</span><span class="stat-value">${upstreamRatio}</span></div>
+        <div class="card-title">涓婃父鐭挎睜</div>
+        <div class="stat-row"><span class="stat-label">娲昏穬</span><span class="stat-value highlight-green">${escapeHtml(data.upstreams?.active || 0)}</span></div>
+        <div class="stat-row"><span class="stat-label">浼戠湢</span><span class="stat-value">${escapeHtml(data.upstreams?.sleep || 0)}</span></div>
+        <div class="stat-row"><span class="stat-label">閿欒</span><span class="stat-value ${(data.upstreams?.error || 0) > 0 ? "highlight-red" : ""}">${escapeHtml(data.upstreams?.error || 0)}</span></div>
+        <div class="stat-row"><span class="stat-label">鎬昏</span><span class="stat-value">${escapeHtml(data.upstreams?.total || 0)}</span></div>
+        <div class="stat-row"><span class="stat-label">骞冲潎鐭垮伐/姹?/span><span class="stat-value">${upstreamRatio}</span></div>
       </div>
     </div>
 
     <div class="grid">
       <div class="card large-card">
-        <div class="card-title">挖矿结果</div>
+        <div class="card-title">鎸栫熆缁撴灉</div>
         <div class="metrics-grid">
-          <div class="metric-item"><div class="metric-value highlight-green">${formatNumber(accepted)}</div><div class="metric-label">已接受</div></div>
-          <div class="metric-item"><div class="metric-value highlight-red">${formatNumber(rejected)}</div><div class="metric-label">已拒绝</div></div>
-          <div class="metric-item"><div class="metric-value highlight-yellow">${formatNumber(data.results?.invalid || 0)}</div><div class="metric-label">无效</div></div>
-          <div class="metric-item"><div class="metric-value">${formatNumber(data.results?.expired || 0)}</div><div class="metric-label">过期</div></div>
-          <div class="metric-item"><div class="metric-value highlight-blue">${acceptance}%</div><div class="metric-label">接受率</div></div>
-          <div class="metric-item"><div class="metric-value">${escapeHtml(data.results?.latency || 0)} ms</div><div class="metric-label">延迟</div></div>
+          <div class="metric-item"><div class="metric-value highlight-green">${formatNumber(accepted)}</div><div class="metric-label">宸叉帴鍙?/div></div>
+          <div class="metric-item"><div class="metric-value highlight-red">${formatNumber(rejected)}</div><div class="metric-label">宸叉嫆缁?/div></div>
+          <div class="metric-item"><div class="metric-value highlight-yellow">${formatNumber(data.results?.invalid || 0)}</div><div class="metric-label">鏃犳晥</div></div>
+          <div class="metric-item"><div class="metric-value">${formatNumber(data.results?.expired || 0)}</div><div class="metric-label">杩囨湡</div></div>
+          <div class="metric-item"><div class="metric-value highlight-blue">${acceptance}%</div><div class="metric-label">鎺ュ彈鐜?/div></div>
+          <div class="metric-item"><div class="metric-value">${escapeHtml(data.results?.latency || 0)} ms</div><div class="metric-label">寤惰繜</div></div>
         </div>
-        <div class="stat-row" style="margin-top:1rem"><span class="stat-label">总哈希数</span><span class="stat-value">${formatNumber(data.results?.hashes_total || 0)}</span></div>
-        <div class="stat-row"><span class="stat-label">平均提交时间</span><span class="stat-value">${escapeHtml(data.results?.avg_time || 0)} 秒</span></div>
+        <div class="stat-row" style="margin-top:1rem"><span class="stat-label">鎬诲搱甯屾暟</span><span class="stat-value">${formatNumber(data.results?.hashes_total || 0)}</span></div>
+        <div class="stat-row"><span class="stat-label">骞冲潎鎻愪氦鏃堕棿</span><span class="stat-value">${escapeHtml(data.results?.avg_time || 0)} 绉?/span></div>
       </div>
     </div>
   `;
@@ -1151,7 +1241,7 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
 /**
  * Wire a single delegated tooltip handler onto every render's chart
  * container. The chart container is re-created on every renderDashboard,
- * so the delegated listener is per-instance — both the chart container
+ * so the delegated listener is per-instance 鈥?both the chart container
  * and its tooltip node die together when `innerHTML` wipes the parent,
  * which keeps the listener count bounded at exactly one per render.
  *
@@ -1186,7 +1276,88 @@ function initChartTooltips() {
 }
 
 /* ==========================================================================
-   Settings Modal
+   
+/**
+ * Initialize history chart controls (series toggles and time range selector).
+ * Called after each renderDashboard to wire up the new DOM elements.
+ */
+function initHistoryChartControls() {
+  // Series toggle checkboxes (desktop)
+  const seriesContainer = document.querySelector(".chart-series-toggle");
+  if (seriesContainer) {
+    seriesContainer.addEventListener("change", e => {
+      const checkbox = e.target.closest('input[type="checkbox"]');
+      if (!checkbox) return;
+      const index = parseInt(checkbox.value, 10);
+      if (Number.isFinite(index) && index >= 0 && index < chartSeriesVisibility.length) {
+        chartSeriesVisibility[index] = checkbox.checked;
+        saveChartSeriesVisibility();
+        // Re-render the history chart only
+        rerenderHistoryChart();
+      }
+    });
+  }
+
+  // Series toggle select multiple (mobile)
+  const mobileSelect = document.getElementById("chartSeriesToggleMobile");
+  if (mobileSelect) {
+    mobileSelect.addEventListener("change", () => {
+      const selected = Array.from(mobileSelect.selectedOptions).map(opt => parseInt(opt.value, 10));
+      chartSeriesVisibility = chartSeriesVisibility.map((_, i) => selected.includes(i));
+      saveChartSeriesVisibility();
+      // Re-render the history chart only
+      rerenderHistoryChart();
+    });
+  }
+
+  // Time range selector
+  const timeRangeSelect = document.getElementById("chartTimeRange");
+  if (timeRangeSelect) {
+    timeRangeSelect.addEventListener("change", () => {
+      const value = parseInt(timeRangeSelect.value, 10);
+      if (Number.isFinite(value) && value > 0) {
+        chartTimeRangeMs = value;
+        saveChartTimeRange();
+        // Re-render the history chart only
+        rerenderHistoryChart();
+      }
+    });
+  }
+
+  // Click on history chart points to show detailed tooltip
+  const historyChart = document.getElementById("sessionHistoryChart");
+  if (historyChart) {
+    historyChart.addEventListener("click", e => {
+      const point = e.target.closest(".history-chart-point");
+      if (!point) return;
+      const timestamp = parseInt(point.dataset.timestamp, 10);
+      const hashrate = parseFloat(point.dataset.hashrate);
+      const miners = point.dataset.miners;
+      const workers = point.dataset.workers;
+      if (!Number.isFinite(timestamp) || !Number.isFinite(hashrate)) return;
+
+      const date = new Date(timestamp);
+      const timeStr = date.toLocaleTimeString();
+      const dateStr = date.toLocaleDateString();
+      const minersStr = miners !== "" ? `鐭垮伐: ${miners}` : "";
+      const workersStr = workers !== "" ? `宸ヤ汉: ${workers}` : "";
+      const details = [minersStr, workersStr].filter(Boolean).join(" 路 ");
+
+      showToast(`${timeStr} ${dateStr} 鈥?${formatHashrate(hashrate)}${details ? ` (${details})` : ""}`, "info", 5000);
+    });
+  }
+}
+
+/**
+ * Re-render only the session history chart without a full dashboard refresh.
+ */
+function rerenderHistoryChart() {
+  const historySamples = getAllSamples();
+  const container = document.getElementById("sessionHistoryChart");
+  if (!container) return;
+  container.innerHTML = renderSessionHashrateTrend(historySamples, chartSeriesVisibility, chartTimeRangeMs);
+}
+Settings Modal
    ========================================================================== */
 function profileRowHtml(profile, activeId) {
   const active = profile.id === activeId;
@@ -1199,7 +1370,7 @@ function profileRowHtml(profile, activeId) {
           <span class="profile-url">${escapeHtml(profile.apiUrl)}</span>
         </span>
       </button>
-      <button class="profile-delete btn btn-danger" type="button" data-action="delete-profile" data-profile-id="${escapeHtml(profile.id)}" aria-label="删除 ${escapeHtml(profile.name)}" ${loadProfiles().length <= 1 ? "disabled" : ""}>删除</button>
+      <button class="profile-delete btn btn-danger" type="button" data-action="delete-profile" data-profile-id="${escapeHtml(profile.id)}" aria-label="鍒犻櫎 ${escapeHtml(profile.name)}" ${loadProfiles().length <= 1 ? "disabled" : ""}>鍒犻櫎</button>
     </div>
   `;
 }
@@ -1223,41 +1394,41 @@ function openSettingsModal(selectedProfileId = null) {
   const alertSettings = loadAlertSettings();
   const notificationPermission = getBrowserNotificationPermission();
   const notificationPermissionText = {
-    unsupported: "当前浏览器环境不支持系统通知。",
-    default: "浏览器通知权限尚未授予；点击按钮后，浏览器会询问是否允许。",
-    granted: "浏览器通知已获授权。",
-    denied: "浏览器通知已被拒绝；请在浏览器站点设置中重新允许。",
+    unsupported: "褰撳墠娴忚鍣ㄧ幆澧冧笉鏀寔绯荤粺閫氱煡銆?,
+    default: "娴忚鍣ㄩ€氱煡鏉冮檺灏氭湭鎺堜簣锛涚偣鍑绘寜閽悗锛屾祻瑙堝櫒浼氳闂槸鍚﹀厑璁搞€?,
+    granted: "娴忚鍣ㄩ€氱煡宸茶幏鎺堟潈銆?,
+    denied: "娴忚鍣ㄩ€氱煡宸茶鎷掔粷锛涜鍦ㄦ祻瑙堝櫒绔欑偣璁剧疆涓噸鏂板厑璁搞€?,
   }[notificationPermission];
 
   const modalHtml = `
     <div class="modal-overlay" id="settingsModal" role="dialog" aria-labelledby="modal-title" aria-modal="true">
       <div class="modal profile-modal">
         <div class="modal-header">
-          <h3 class="modal-title" id="modal-title">Proxy 配置</h3>
-          <button class="modal-close" aria-label="关闭">&times;</button>
+          <h3 class="modal-title" id="modal-title">Proxy 閰嶇疆</h3>
+          <button class="modal-close" aria-label="鍏抽棴">&times;</button>
         </div>
         <div class="modal-body">
           <div class="profile-list-header">
-            <span class="input-label">已保存的 Proxy</span>
-            <button class="btn btn-secondary btn-sm" id="newProfile">+ 新建 Proxy</button>
+            <span class="input-label">宸蹭繚瀛樼殑 Proxy</span>
+            <button class="btn btn-secondary btn-sm" id="newProfile">+ 鏂板缓 Proxy</button>
           </div>
           <div class="profile-transfer-actions">
-            <button class="btn btn-secondary btn-sm" id="exportProfiles" type="button">导出配置</button>
-            <button class="btn btn-secondary btn-sm" id="importProfiles" type="button">导入配置</button>
-            <input id="profileImportFile" type="file" accept=".json,application/json" aria-label="选择要导入的 Proxy 配置 JSON 文件" hidden>
+            <button class="btn btn-secondary btn-sm" id="exportProfiles" type="button">瀵煎嚭閰嶇疆</button>
+            <button class="btn btn-secondary btn-sm" id="importProfiles" type="button">瀵煎叆閰嶇疆</button>
+            <input id="profileImportFile" type="file" accept=".json,application/json" aria-label="閫夋嫨瑕佸鍏ョ殑 Proxy 閰嶇疆 JSON 鏂囦欢" hidden>
           </div>
-          <p class="input-hint profile-transfer-warning">导出文件可能包含访问 Token；请妥善保管。导入会合并配置，同 ID 项目将被覆盖。文件只在本机处理，不会上传。</p>
+          <p class="input-hint profile-transfer-warning">瀵煎嚭鏂囦欢鍙兘鍖呭惈璁块棶 Token锛涜濡ュ杽淇濈銆傚鍏ヤ細鍚堝苟閰嶇疆锛屽悓 ID 椤圭洰灏嗚瑕嗙洊銆傛枃浠跺彧鍦ㄦ湰鏈哄鐞嗭紝涓嶄細涓婁紶銆?/p>
           <div class="profile-list" id="profileList">
-            ${profiles.length ? profiles.map(profile => profileRowHtml(profile, activeId)).join("") : '<p class="profile-empty">暂无保存的 Proxy 配置</p>'}
+            ${profiles.length ? profiles.map(profile => profileRowHtml(profile, activeId)).join("") : '<p class="profile-empty">鏆傛棤淇濆瓨鐨?Proxy 閰嶇疆</p>'}
           </div>
           <div class="profile-editor" id="profileEditor">
             <div class="profile-editor-heading">
-              <span class="input-label">${selected ? "编辑配置" : "新建配置"}</span>
-              ${selected && selected.id === activeId ? '<span class="profile-active-label">当前使用</span>' : ""}
+              <span class="input-label">${selected ? "缂栬緫閰嶇疆" : "鏂板缓閰嶇疆"}</span>
+              ${selected && selected.id === activeId ? '<span class="profile-active-label">褰撳墠浣跨敤</span>' : ""}
             </div>
             <div class="input-group">
-              <label class="input-label" for="sProfileName">配置名称</label>
-              <input type="text" class="input-field" id="sProfileName" value="${escapeHtml(cfg.name)}" maxlength="64" placeholder="例如：主 Proxy">
+              <label class="input-label" for="sProfileName">閰嶇疆鍚嶇О</label>
+              <input type="text" class="input-field" id="sProfileName" value="${escapeHtml(cfg.name)}" maxlength="64" placeholder="渚嬪锛氫富 Proxy">
             </div>
             <div class="input-group">
               <label class="input-label" for="sApiUrl">API URL</label>
@@ -1268,80 +1439,80 @@ function openSettingsModal(selectedProfileId = null) {
               <input type="password" class="input-field" id="sApiToken" value="${escapeHtml(cfg.apiToken)}" autocomplete="password">
             </div>
             <div class="input-group">
-              <label class="input-label" for="sRefreshInterval">自动刷新间隔 (秒)</label>
+              <label class="input-label" for="sRefreshInterval">鑷姩鍒锋柊闂撮殧 (绉?</label>
               <input type="number" class="input-field" id="sRefreshInterval" value="${cfg.refreshInterval ?? 10}" min="1" max="120" required>
-              <span class="input-hint">最小 1 秒，最大 120 秒</span>
+              <span class="input-hint">鏈€灏?1 绉掞紝鏈€澶?120 绉?/span>
             </div>
             <div class="checkbox-group">
               <input type="checkbox" id="sRemember" ${cfg.remember ? "checked" : ""}>
-              <label for="sRemember">记住我 (localStorage)</label>
+              <label for="sRemember">璁颁綇鎴?(localStorage)</label>
             </div>
             <div class="input-group">
-              <label class="input-label" for="sTheme">外观主题</label>
+              <label class="input-label" for="sTheme">澶栬涓婚</label>
               <select class="input-field" id="sTheme">
-                <option value="system" ${themePreference === "system" ? "selected" : ""}>跟随系统</option>
-                <option value="dark" ${themePreference === "dark" ? "selected" : ""}>深色模式</option>
-                <option value="light" ${themePreference === "light" ? "selected" : ""}>浅色模式</option>
+                <option value="system" ${themePreference === "system" ? "selected" : ""}>璺熼殢绯荤粺</option>
+                <option value="dark" ${themePreference === "dark" ? "selected" : ""}>娣辫壊妯″紡</option>
+                <option value="light" ${themePreference === "light" ? "selected" : ""}>娴呰壊妯″紡</option>
               </select>
-              <span class="input-hint">选择“跟随系统”后，面板会随设备的明暗外观自动切换。</span>
+              <span class="input-hint">閫夋嫨鈥滆窡闅忕郴缁熲€濆悗锛岄潰鏉夸細闅忚澶囩殑鏄庢殫澶栬鑷姩鍒囨崲銆?/span>
             </div>
             <div class="input-group">
-              <label class="input-label" for="sBackgroundImage">背景图片链接（可选）</label>
+              <label class="input-label" for="sBackgroundImage">鑳屾櫙鍥剧墖閾炬帴锛堝彲閫夛級</label>
               <input type="url" class="input-field" id="sBackgroundImage" value="${escapeHtml(backgroundImageUrl)}" maxlength="2048" placeholder="https://example.com/background.jpg">
-              <span class="input-label">或上传本地图片</span>
+              <span class="input-label">鎴栦笂浼犳湰鍦板浘鐗?/span>
               <div class="background-file-picker">
-                <button type="button" class="btn btn-secondary btn-sm" id="chooseBackgroundFile">选择文件</button>
-                <span id="backgroundFileName" class="background-file-name" aria-live="polite">未选择任何文件</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="chooseBackgroundFile">閫夋嫨鏂囦欢</button>
+                <span id="backgroundFileName" class="background-file-name" aria-live="polite">鏈€夋嫨浠讳綍鏂囦欢</span>
               </div>
-              <input type="file" class="sr-only" id="sBackgroundFile" accept="image/png,image/jpeg,image/webp" aria-label="选择背景图片文件">
-              <span class="input-hint">支持 PNG、JPG、WebP，原图最大 10 MB；上传后会自动缩放压缩并存储在当前浏览器 localStorage，不会上传到服务器。</span>
-              <img id="backgroundPreview" class="background-preview ${backgroundImage ? "" : "hidden"}" src="${escapeHtml(backgroundImage)}" alt="背景图片预览">
-              <span id="backgroundImageStatus" class="input-hint">${backgroundImage.startsWith("data:image/") ? "当前使用已保存的本地图片。" : backgroundImage ? "当前使用已保存的图片链接。" : "未使用自定义背景。"}</span>
+              <input type="file" class="sr-only" id="sBackgroundFile" accept="image/png,image/jpeg,image/webp" aria-label="閫夋嫨鑳屾櫙鍥剧墖鏂囦欢">
+              <span class="input-hint">鏀寔 PNG銆丣PG銆乄ebP锛屽師鍥炬渶澶?10 MB锛涗笂浼犲悗浼氳嚜鍔ㄧ缉鏀惧帇缂╁苟瀛樺偍鍦ㄥ綋鍓嶆祻瑙堝櫒 localStorage锛屼笉浼氫笂浼犲埌鏈嶅姟鍣ㄣ€?/span>
+              <img id="backgroundPreview" class="background-preview ${backgroundImage ? "" : "hidden"}" src="${escapeHtml(backgroundImage)}" alt="鑳屾櫙鍥剧墖棰勮">
+              <span id="backgroundImageStatus" class="input-hint">${backgroundImage.startsWith("data:image/") ? "褰撳墠浣跨敤宸蹭繚瀛樼殑鏈湴鍥剧墖銆? : backgroundImage ? "褰撳墠浣跨敤宸蹭繚瀛樼殑鍥剧墖閾炬帴銆? : "鏈娇鐢ㄨ嚜瀹氫箟鑳屾櫙銆?}</span>
               <div class="background-url-row">
-                <button type="button" class="btn btn-secondary btn-sm" id="clearBackgroundImage">恢复默认背景</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="clearBackgroundImage">鎭㈠榛樿鑳屾櫙</button>
               </div>
             </div>
             <section class="alert-settings" aria-labelledby="alertSettingsTitle">
               <div class="alert-settings-heading">
-                <h4 id="alertSettingsTitle">本地告警设置</h4>
-                <p class="input-hint">只在当前浏览器评估；不会上传 Proxy 地址、Token 或原始监控数据。</p>
+                <h4 id="alertSettingsTitle">鏈湴鍛婅璁剧疆</h4>
+                <p class="input-hint">鍙湪褰撳墠娴忚鍣ㄨ瘎浼帮紱涓嶄細涓婁紶 Proxy 鍦板潃銆乀oken 鎴栧師濮嬬洃鎺ф暟鎹€?/p>
               </div>
               <div class="alert-settings-grid">
                 <div class="input-group">
-                  <label class="input-label" for="sAlertHashrate">最低总算力（KH/s）</label>
-                  <input class="input-field" type="number" id="sAlertHashrate" min="0" step="any" value="${escapeHtml(alertSettings.minimumHashrateKhS ?? "")}" placeholder="留空表示关闭">
-                  <span class="input-hint">低于此值时触发告警；留空表示关闭。</span>
+                  <label class="input-label" for="sAlertHashrate">鏈€浣庢€荤畻鍔涳紙KH/s锛?/label>
+                  <input class="input-field" type="number" id="sAlertHashrate" min="0" step="any" value="${escapeHtml(alertSettings.minimumHashrateKhS ?? "")}" placeholder="鐣欑┖琛ㄧず鍏抽棴">
+                  <span class="input-hint">浣庝簬姝ゅ€兼椂瑙﹀彂鍛婅锛涚暀绌鸿〃绀哄叧闂€?/span>
                 </div>
                 <div class="input-group">
-                  <label class="input-label" for="sAlertMiners">最低活跃矿工数</label>
-                  <input class="input-field" type="number" id="sAlertMiners" min="0" step="1" value="${escapeHtml(alertSettings.minimumMiners ?? "")}" placeholder="留空表示关闭">
-                  <span class="input-hint">低于此数量时触发告警；留空表示关闭。</span>
+                  <label class="input-label" for="sAlertMiners">鏈€浣庢椿璺冪熆宸ユ暟</label>
+                  <input class="input-field" type="number" id="sAlertMiners" min="0" step="1" value="${escapeHtml(alertSettings.minimumMiners ?? "")}" placeholder="鐣欑┖琛ㄧず鍏抽棴">
+                  <span class="input-hint">浣庝簬姝ゆ暟閲忔椂瑙﹀彂鍛婅锛涚暀绌鸿〃绀哄叧闂€?/span>
                 </div>
                 <div class="input-group">
-                  <label class="input-label" for="sAlertRejected">最高拒绝份额比例（%）</label>
-                  <input class="input-field" type="number" id="sAlertRejected" min="0" max="100" step="any" value="${escapeHtml(alertSettings.maximumRejectedSharePercent ?? "")}" placeholder="留空表示关闭">
-                  <span class="input-hint">高于此比例时触发告警；留空表示关闭。</span>
+                  <label class="input-label" for="sAlertRejected">鏈€楂樻嫆缁濅唤棰濇瘮渚嬶紙%锛?/label>
+                  <input class="input-field" type="number" id="sAlertRejected" min="0" max="100" step="any" value="${escapeHtml(alertSettings.maximumRejectedSharePercent ?? "")}" placeholder="鐣欑┖琛ㄧず鍏抽棴">
+                  <span class="input-hint">楂樹簬姝ゆ瘮渚嬫椂瑙﹀彂鍛婅锛涚暀绌鸿〃绀哄叧闂€?/span>
                 </div>
                 <div class="input-group">
-                  <label class="input-label" for="sAlertCooldown">告警冷却时间（秒）</label>
-                  <input class="input-field" type="number" id="sAlertCooldown" min="0" max="86400" step="1" value="${escapeHtml(alertCooldownSeconds(alertSettings.cooldownMs))}" placeholder="0 表示不等待" required>
-                  <span class="input-hint">同一告警再次触发前的最短间隔；0 表示不等待。</span>
+                  <label class="input-label" for="sAlertCooldown">鍛婅鍐峰嵈鏃堕棿锛堢锛?/label>
+                  <input class="input-field" type="number" id="sAlertCooldown" min="0" max="86400" step="1" value="${escapeHtml(alertCooldownSeconds(alertSettings.cooldownMs))}" placeholder="0 琛ㄧず涓嶇瓑寰? required>
+                  <span class="input-hint">鍚屼竴鍛婅鍐嶆瑙﹀彂鍓嶇殑鏈€鐭棿闅旓紱0 琛ㄧず涓嶇瓑寰呫€?/span>
                 </div>
               </div>
-              <button class="btn btn-secondary btn-sm" id="saveAlertSettings" type="button">保存告警设置</button>
+              <button class="btn btn-secondary btn-sm" id="saveAlertSettings" type="button">淇濆瓨鍛婅璁剧疆</button>
               <div class="alert-notification-settings">
                 <div class="checkbox-group">
                   <input type="checkbox" id="enableBrowserAlertNotifications" ${alertSettings.notificationsEnabled && notificationPermission === "granted" ? "checked" : ""} ${notificationPermission === "granted" ? "" : "disabled"}>
-                  <label for="enableBrowserAlertNotifications">接收浏览器通知</label>
+                  <label for="enableBrowserAlertNotifications">鎺ユ敹娴忚鍣ㄩ€氱煡</label>
                 </div>
-                <button class="btn btn-secondary btn-sm" id="requestBrowserAlertPermission" type="button" ${notificationPermission === "default" ? "" : "disabled"}>请求浏览器通知权限</button>
+                <button class="btn btn-secondary btn-sm" id="requestBrowserAlertPermission" type="button" ${notificationPermission === "default" ? "" : "disabled"}>璇锋眰娴忚鍣ㄩ€氱煡鏉冮檺</button>
                 <span class="input-hint" id="browserAlertPermissionStatus" role="status">${notificationPermissionText}</span>
               </div>
             </section>
             <div class="config-actions">
-              <button class="btn btn-secondary" id="cancelSettings">取消</button>
-              <button class="btn btn-danger" id="logoutBtn">登出</button>
-              <button class="btn" id="saveSettings">保存并切换</button>
+              <button class="btn btn-secondary" id="cancelSettings">鍙栨秷</button>
+              <button class="btn btn-danger" id="logoutBtn">鐧诲嚭</button>
+              <button class="btn" id="saveSettings">淇濆瓨骞跺垏鎹?/button>
             </div>
           </div>
         </div>
@@ -1361,7 +1532,7 @@ function openSettingsModal(selectedProfileId = null) {
     disposeAdvancedHistoryChart();
     stopAutoRefresh();
     closeModal(overlay);
-    showToast("正在连接 " + profile.name + "...", "info");
+    showToast("姝ｅ湪杩炴帴 " + profile.name + "...", "info");
     renderSkeleton(els.dashboard, 6);
     resetStatusTracker(statusTracker);
     try {
@@ -1373,7 +1544,7 @@ function openSettingsModal(selectedProfileId = null) {
       setRibbonConnectState("connected");
       syncModePickerAltRow();
       startAutoRefresh();
-      showToast("已切换到 " + profile.name, "success");
+      showToast("宸插垏鎹㈠埌 " + profile.name, "success");
     } catch (err) {
       if (err.status === 401 || err.status === 403) {
         // The previous profile's timer may still be active while switching.
@@ -1381,10 +1552,10 @@ function openSettingsModal(selectedProfileId = null) {
         stopAutoRefresh();
         clearConfigWithWarning();
         markDisconnected({ clearWriteAccess: true });
-        showToast("认证失败，请检查 Token", "error");
+        showToast("璁よ瘉澶辫触锛岃妫€鏌?Token", "error");
         renderConnectForm({ apiUrl: profile.apiUrl, apiToken: profile.apiToken, remember: profile.remember });
       } else {
-        showToast("连接失败: " + err.message, "error");
+        showToast("杩炴帴澶辫触: " + err.message, "error");
         stopAutoRefresh();
         // The selected profile is already active. Restore an actionable
         // connection form instead of leaving the dashboard on a skeleton.
@@ -1407,22 +1578,22 @@ function openSettingsModal(selectedProfileId = null) {
       <div class="modal-overlay" id="profileExportModeModal" role="dialog" aria-modal="true" aria-labelledby="profile-export-mode-title">
         <div class="modal" style="max-width: 560px">
           <div class="modal-header">
-            <h2 id="profile-export-mode-title">选择备份内容</h2>
-            <button class="modal-close" type="button" aria-label="关闭">×</button>
+            <h2 id="profile-export-mode-title">閫夋嫨澶囦唤鍐呭</h2>
+            <button class="modal-close" type="button" aria-label="鍏抽棴">脳</button>
           </div>
           <div class="modal-body">
-            <p>请选择是否把 Proxy 访问 Token 一并写入备份文件。文件只会在本机生成并下载，不会上传。</p>
+            <p>璇烽€夋嫨鏄惁鎶?Proxy 璁块棶 Token 涓€骞跺啓鍏ュ浠芥枃浠躲€傛枃浠跺彧浼氬湪鏈満鐢熸垚骞朵笅杞斤紝涓嶄細涓婁紶銆?/p>
             <div class="form-actions" style="display:grid; gap:10px; margin-top:16px">
               <button class="btn btn-danger" type="button" data-export-sensitive="yes">
-                完整备份（包含 Token）
+                瀹屾暣澶囦唤锛堝寘鍚?Token锛?
               </button>
               <button class="btn" type="button" data-export-sensitive="no">
-                脱敏备份（不包含 Token）
+                鑴辨晱澶囦唤锛堜笉鍖呭惈 Token锛?
               </button>
-              <button class="btn btn-secondary" type="button" data-export-sensitive="cancel">取消</button>
+              <button class="btn btn-secondary" type="button" data-export-sensitive="cancel">鍙栨秷</button>
             </div>
             <p class="form-hint" style="margin-top:12px">
-              完整备份可直接迁移连接凭据；脱敏备份会把所有 Token 留空，导入后需要重新填写。
+              瀹屾暣澶囦唤鍙洿鎺ヨ縼绉昏繛鎺ュ嚟鎹紱鑴辨晱澶囦唤浼氭妸鎵€鏈?Token 鐣欑┖锛屽鍏ュ悗闇€瑕侀噸鏂板～鍐欍€?
             </p>
           </div>
         </div>
@@ -1445,7 +1616,7 @@ function openSettingsModal(selectedProfileId = null) {
         const bundle = createProfilesExport({ includeSensitiveData });
         const json = JSON.stringify(bundle, null, 2);
         if (new TextEncoder().encode(json).byteLength > 1024 * 1024) {
-          showToast("导出文件超过 1 MB 限制，请减少配置数量或 Token 长度后重试", "error");
+          showToast("瀵煎嚭鏂囦欢瓒呰繃 1 MB 闄愬埗锛岃鍑忓皯閰嶇疆鏁伴噺鎴?Token 闀垮害鍚庨噸璇?, "error");
           return;
         }
         const blob = new Blob([json], { type: "application/json;charset=utf-8" });
@@ -1461,12 +1632,12 @@ function openSettingsModal(selectedProfileId = null) {
         window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
         showToast(
           includeSensitiveData
-            ? "完整配置已导出。文件包含访问 Token，请妥善保管"
-            : "脱敏配置已导出。所有访问 Token 均已从备份中移除",
+            ? "瀹屾暣閰嶇疆宸插鍑恒€傛枃浠跺寘鍚闂?Token锛岃濡ュ杽淇濈"
+            : "鑴辨晱閰嶇疆宸插鍑恒€傛墍鏈夎闂?Token 鍧囧凡浠庡浠戒腑绉婚櫎",
           "success",
         );
       } catch (error) {
-        showToast(error?.message || "导出配置失败，请检查浏览器存储", "error");
+        showToast(error?.message || "瀵煎嚭閰嶇疆澶辫触锛岃妫€鏌ユ祻瑙堝櫒瀛樺偍", "error");
       }
     };
 
@@ -1490,11 +1661,11 @@ function openSettingsModal(selectedProfileId = null) {
 
     try {
       if (file.size > 1024 * 1024) {
-        throw new Error("导入文件超过 1 MB 限制");
+        throw new Error("瀵煎叆鏂囦欢瓒呰繃 1 MB 闄愬埗");
       }
       const bundle = parseProfilesImportJson(await file.text());
       const accepted = confirm(translateUiText(
-        "已验证 " + bundle.profiles.length + " 个配置。导入将按配置 ID 合并；相同 ID 的现有配置会被覆盖，其他配置保留。文件可能包含访问 Token，仅会写入本地浏览器存储。继续导入？",
+        "宸查獙璇?" + bundle.profiles.length + " 涓厤缃€傚鍏ュ皢鎸夐厤缃?ID 鍚堝苟锛涚浉鍚?ID 鐨勭幇鏈夐厤缃細琚鐩栵紝鍏朵粬閰嶇疆淇濈暀銆傛枃浠跺彲鑳藉寘鍚闂?Token锛屼粎浼氬啓鍏ユ湰鍦版祻瑙堝櫒瀛樺偍銆傜户缁鍏ワ紵",
       ));
       if (!accepted) return;
 
@@ -1504,21 +1675,21 @@ function openSettingsModal(selectedProfileId = null) {
       } catch (error) {
         if (error?.code !== "ACTIVE_PROFILE_FALLBACK_CONSENT_REQUIRED") throw error;
         const allowFallback = confirm(translateUiText(
-          "检测到当前活动配置已失效。继续导入将自动选择第一个可用配置作为当前配置。是否继续？",
+          "妫€娴嬪埌褰撳墠娲诲姩閰嶇疆宸插け鏁堛€傜户缁鍏ュ皢鑷姩閫夋嫨绗竴涓彲鐢ㄩ厤缃綔涓哄綋鍓嶉厤缃€傛槸鍚︾户缁紵",
         ));
         if (!allowFallback) return;
         result = importProfiles(bundle.profiles, { allowActiveProfileFallback: true });
       }
       const fallbackNotice = result.activeProfileFallback
-        ? " 原活动配置已失效，已按你的确认自动选择第一个可用配置。"
+        ? " 鍘熸椿鍔ㄩ厤缃凡澶辨晥锛屽凡鎸変綘鐨勭‘璁よ嚜鍔ㄩ€夋嫨绗竴涓彲鐢ㄩ厤缃€?
         : "";
       showToast(
-        "导入完成：新增 " + result.added + " 个，更新 " + result.updated + " 个。" + fallbackNotice + " 请检查配置列表",
+        "瀵煎叆瀹屾垚锛氭柊澧?" + result.added + " 涓紝鏇存柊 " + result.updated + " 涓€? + fallbackNotice + " 璇锋鏌ラ厤缃垪琛?,
         "success",
       );
       replaceSettingsModal(overlay);
     } catch (error) {
-      showToast(error?.message || "导入失败：文件无效或浏览器存储不可用", "error");
+      showToast(error?.message || "瀵煎叆澶辫触锛氭枃浠舵棤鏁堟垨娴忚鍣ㄥ瓨鍌ㄤ笉鍙敤", "error");
     } finally {
       profileImportFile.value = "";
     }
@@ -1537,7 +1708,7 @@ function openSettingsModal(selectedProfileId = null) {
 
   const resetBackgroundFileName = () => {
     backgroundFileName.removeAttribute("data-user-content");
-    setLocalizedText(backgroundFileName, "未选择任何文件");
+    setLocalizedText(backgroundFileName, "鏈€夋嫨浠讳綍鏂囦欢");
   };
   const updateBackgroundPreview = value => {
     const previewUrl = normalizeBackgroundImageUrl(value);
@@ -1547,13 +1718,13 @@ function openSettingsModal(selectedProfileId = null) {
       setLocalizedText(
         backgroundImageStatus,
         previewUrl.startsWith("data:image/")
-          ? "已选择本地图片；保存后会保留在此浏览器。"
-          : "已填写图片链接；保存后应用。",
+          ? "宸查€夋嫨鏈湴鍥剧墖锛涗繚瀛樺悗浼氫繚鐣欏湪姝ゆ祻瑙堝櫒銆?
+          : "宸插～鍐欏浘鐗囬摼鎺ワ紱淇濆瓨鍚庡簲鐢ㄣ€?,
       );
     } else {
       backgroundPreview.removeAttribute("src");
       backgroundPreview.classList.add("hidden");
-      setLocalizedText(backgroundImageStatus, "将恢复默认渐变背景；保存后生效。");
+      setLocalizedText(backgroundImageStatus, "灏嗘仮澶嶉粯璁ゆ笎鍙樿儗鏅紱淇濆瓨鍚庣敓鏁堛€?);
     }
   };
 
@@ -1589,13 +1760,13 @@ function openSettingsModal(selectedProfileId = null) {
       uploadedBackgroundImage = encodedImage;
       backgroundInput.value = "";
       updateBackgroundPreview(uploadedBackgroundImage);
-      showToast("图片已处理；点击“保存并切换”后应用", "success");
+      showToast("鍥剧墖宸插鐞嗭紱鐐瑰嚮鈥滀繚瀛樺苟鍒囨崲鈥濆悗搴旂敤", "success");
     } catch (err) {
       if (!backgroundUploadGuard.isCurrent(requestId)) return;
       uploadedBackgroundImage = null;
       backgroundFileInput.value = "";
       resetBackgroundFileName();
-      showToast(err?.message || "处理图片失败，请重试", "error");
+      showToast(err?.message || "澶勭悊鍥剧墖澶辫触锛岃閲嶈瘯", "error");
     } finally {
       if (backgroundUploadGuard.isCurrent(requestId)) {
         backgroundFileInput.disabled = false;
@@ -1622,23 +1793,23 @@ function openSettingsModal(selectedProfileId = null) {
     button.addEventListener("click", async () => {
       const requestedId = button.dataset.profileId;
       if (requestedId === loadActiveProfileId()) {
-        showToast("当前已在使用该 Proxy 配置", "info");
+        showToast("褰撳墠宸插湪浣跨敤璇?Proxy 閰嶇疆", "info");
         return;
       }
       const lookup = getProfileById(requestedId);
       if (lookup.status === "storage-unavailable") {
-        showToast("无法读取 Proxy 配置：浏览器存储不可用，请检查存储设置后重试", "error");
+        showToast("鏃犳硶璇诲彇 Proxy 閰嶇疆锛氭祻瑙堝櫒瀛樺偍涓嶅彲鐢紝璇锋鏌ュ瓨鍌ㄨ缃悗閲嶈瘯", "error");
         return;
       }
       if (lookup.status === "not-found") {
-        showToast("该 Proxy 配置已不存在，请刷新配置列表后重试", "warning");
+        showToast("璇?Proxy 閰嶇疆宸蹭笉瀛樺湪锛岃鍒锋柊閰嶇疆鍒楄〃鍚庨噸璇?, "warning");
         return;
       }
       const profile = setActiveProfile(requestedId);
       if (!profile) {
         showToast(storageFailureMessage(
-          "无法切换配置：浏览器存储不可用或空间不足，原连接状态已尽力保留",
-          "切换失败，而且浏览器存储未能完整恢复原连接状态。请清理此站点的浏览数据后重新配置",
+          "鏃犳硶鍒囨崲閰嶇疆锛氭祻瑙堝櫒瀛樺偍涓嶅彲鐢ㄦ垨绌洪棿涓嶈冻锛屽師杩炴帴鐘舵€佸凡灏藉姏淇濈暀",
+          "鍒囨崲澶辫触锛岃€屼笖娴忚鍣ㄥ瓨鍌ㄦ湭鑳藉畬鏁存仮澶嶅師杩炴帴鐘舵€併€傝娓呯悊姝ょ珯鐐圭殑娴忚鏁版嵁鍚庨噸鏂伴厤缃?,
         ), "error");
         return;
       }
@@ -1652,27 +1823,27 @@ function openSettingsModal(selectedProfileId = null) {
       const profile = loadProfiles().find(item => item.id === id);
       if (!profile) return;
       if (loadProfiles().length <= 1) {
-        showToast("至少保留一个 Proxy 配置", "warning");
+        showToast("鑷冲皯淇濈暀涓€涓?Proxy 閰嶇疆", "warning");
         return;
       }
-      if (!confirm(translateUiText("确定删除「" + profile.name + "」？"))) return;
+      if (!confirm(translateUiText("纭畾鍒犻櫎銆? + profile.name + "銆嶏紵"))) return;
       const wasActive = id === loadActiveProfileId();
       if (!deleteProfile(id)) {
         showToast(storageFailureMessage(
-          "删除配置失败：浏览器存储不可用或空间不足，未能完成删除。请检查存储设置后重试",
-          "删除失败，而且浏览器存储未能完整恢复之前的状态。配置或凭据可能不一致，请清理此站点的浏览数据后重新配置",
+          "鍒犻櫎閰嶇疆澶辫触锛氭祻瑙堝櫒瀛樺偍涓嶅彲鐢ㄦ垨绌洪棿涓嶈冻锛屾湭鑳藉畬鎴愬垹闄ゃ€傝妫€鏌ュ瓨鍌ㄨ缃悗閲嶈瘯",
+          "鍒犻櫎澶辫触锛岃€屼笖娴忚鍣ㄥ瓨鍌ㄦ湭鑳藉畬鏁存仮澶嶄箣鍓嶇殑鐘舵€併€傞厤缃垨鍑嵁鍙兘涓嶄竴鑷达紝璇锋竻鐞嗘绔欑偣鐨勬祻瑙堟暟鎹悗閲嶆柊閰嶇疆",
         ), "error");
         return;
       }
       if (wasActive) {
         const next = getActiveProfile();
         if (next && !setActiveProfile(next.id)) {
-          showToast("配置已删除，但无法切换当前配置：浏览器存储不可用", "error");
+          showToast("閰嶇疆宸插垹闄わ紝浣嗘棤娉曞垏鎹㈠綋鍓嶉厤缃細娴忚鍣ㄥ瓨鍌ㄤ笉鍙敤", "error");
           return;
         }
       }
       replaceSettingsModal(overlay);
-      showToast("已删除 " + profile.name, "info");
+      showToast("宸插垹闄?" + profile.name, "info");
     });
   });
 
@@ -1684,8 +1855,8 @@ function openSettingsModal(selectedProfileId = null) {
     closeModal(overlay);
     showToast(
       cleared
-        ? "已登出当前连接；已保存的 Proxy 配置及其记住的凭据仍保留"
-        : "浏览器拒绝清理部分连接状态；请清理此站点的浏览数据后重试",
+        ? "宸茬櫥鍑哄綋鍓嶈繛鎺ワ紱宸蹭繚瀛樼殑 Proxy 閰嶇疆鍙婂叾璁颁綇鐨勫嚟鎹粛淇濈暀"
+        : "娴忚鍣ㄦ嫆缁濇竻鐞嗛儴鍒嗚繛鎺ョ姸鎬侊紱璇锋竻鐞嗘绔欑偣鐨勬祻瑙堟暟鎹悗閲嶈瘯",
       cleared ? "info" : "error",
     );
     renderConnectForm();
@@ -1701,29 +1872,29 @@ function openSettingsModal(selectedProfileId = null) {
     const cooldownInput = document.getElementById("sAlertCooldown");
     const cooldownSeconds = readOptionalThresholdInput(cooldownInput);
     if (cooldownSeconds === null) {
-      showToast("请输入冷却时间；0 表示不等待", "warning");
+      showToast("璇疯緭鍏ュ喎鍗存椂闂达紱0 琛ㄧず涓嶇瓑寰?, "warning");
       cooldownInput.focus();
       return;
     }
 
     if (minimumHashrateKhS !== null && Number.isNaN(minimumHashrateKhS)) {
-      showToast("请输入有效的最低算力，且不能小于 0", "warning");
+      showToast("璇疯緭鍏ユ湁鏁堢殑鏈€浣庣畻鍔涳紝涓斾笉鑳藉皬浜?0", "warning");
       document.getElementById("sAlertHashrate").focus();
       return;
     }
     if (minimumMiners !== null && (!Number.isInteger(minimumMiners) || minimumMiners < 0)) {
-      showToast("最低矿工数必须是非负整数", "warning");
+      showToast("鏈€浣庣熆宸ユ暟蹇呴』鏄潪璐熸暣鏁?, "warning");
       document.getElementById("sAlertMiners").focus();
       return;
     }
     if (Number.isNaN(maximumRejectedSharePercent)
         || (maximumRejectedSharePercent !== null && maximumRejectedSharePercent > 100)) {
-      showToast("拒绝份额比例必须在 0 到 100 之间", "warning");
+      showToast("鎷掔粷浠介姣斾緥蹇呴』鍦?0 鍒?100 涔嬮棿", "warning");
       document.getElementById("sAlertRejected").focus();
       return;
     }
     if (!Number.isInteger(cooldownSeconds) || cooldownSeconds < 0 || cooldownSeconds > 86400) {
-      showToast("冷却时间必须是 0 到 86400 的整数秒", "warning");
+      showToast("鍐峰嵈鏃堕棿蹇呴』鏄?0 鍒?86400 鐨勬暣鏁扮", "warning");
       document.getElementById("sAlertCooldown").focus();
       return;
     }
@@ -1737,7 +1908,7 @@ function openSettingsModal(selectedProfileId = null) {
       cooldownMs: cooldownSeconds * 1000,
     });
     showToast(
-      saved ? "本地告警设置已保存" : "本地告警设置保存失败：浏览器存储不可用或空间不足",
+      saved ? "鏈湴鍛婅璁剧疆宸蹭繚瀛? : "鏈湴鍛婅璁剧疆淇濆瓨澶辫触锛氭祻瑙堝櫒瀛樺偍涓嶅彲鐢ㄦ垨绌洪棿涓嶈冻",
       saved ? "success" : "error",
     );
   });
@@ -1748,10 +1919,10 @@ function openSettingsModal(selectedProfileId = null) {
   const updateBrowserAlertPermissionUI = () => {
     const permission = getBrowserNotificationPermission();
     const messages = {
-      unsupported: "当前浏览器环境不支持系统通知。",
-      default: "浏览器通知权限尚未授予；点击按钮后，浏览器会询问是否允许。",
-      granted: "浏览器通知已获授权。",
-      denied: "浏览器通知已被拒绝；请在浏览器站点设置中重新允许。",
+      unsupported: "褰撳墠娴忚鍣ㄧ幆澧冧笉鏀寔绯荤粺閫氱煡銆?,
+      default: "娴忚鍣ㄩ€氱煡鏉冮檺灏氭湭鎺堜簣锛涚偣鍑绘寜閽悗锛屾祻瑙堝櫒浼氳闂槸鍚﹀厑璁搞€?,
+      granted: "娴忚鍣ㄩ€氱煡宸茶幏鎺堟潈銆?,
+      denied: "娴忚鍣ㄩ€氱煡宸茶鎷掔粷锛涜鍦ㄦ祻瑙堝櫒绔欑偣璁剧疆涓噸鏂板厑璁搞€?,
     };
     browserAlertPermissionStatus.textContent = messages[permission];
     browserAlertToggle.disabled = permission !== "granted";
@@ -1768,16 +1939,16 @@ function openSettingsModal(selectedProfileId = null) {
       const saved = saveAlertSettings({ ...current, notificationsEnabled: true });
       if (saved) {
         browserAlertToggle.checked = true;
-        showToast("浏览器通知已启用", "success");
+        showToast("娴忚鍣ㄩ€氱煡宸插惎鐢?, "success");
       } else {
-        showToast("无法保存通知设置：浏览器存储不可用或空间不足", "error");
+        showToast("鏃犳硶淇濆瓨閫氱煡璁剧疆锛氭祻瑙堝櫒瀛樺偍涓嶅彲鐢ㄦ垨绌洪棿涓嶈冻", "error");
       }
     } else if (permission === "denied") {
-      showToast("浏览器通知已被拒绝；请在浏览器站点设置中重新允许。", "warning");
+      showToast("娴忚鍣ㄩ€氱煡宸茶鎷掔粷锛涜鍦ㄦ祻瑙堝櫒绔欑偣璁剧疆涓噸鏂板厑璁搞€?, "warning");
     } else if (permission === "unsupported") {
-      showToast("当前浏览器环境不支持系统通知。", "warning");
+      showToast("褰撳墠娴忚鍣ㄧ幆澧冧笉鏀寔绯荤粺閫氱煡銆?, "warning");
     } else {
-      showToast("请求通知权限失败，请重试。", "warning");
+      showToast("璇锋眰閫氱煡鏉冮檺澶辫触锛岃閲嶈瘯銆?, "warning");
     }
     updateBrowserAlertPermissionUI();
   });
@@ -1786,17 +1957,17 @@ function openSettingsModal(selectedProfileId = null) {
     const enabled = browserAlertToggle.checked;
     if (enabled && getBrowserNotificationPermission() !== "granted") {
       updateBrowserAlertPermissionUI();
-      showToast("浏览器通知权限不可用；请在浏览器站点设置中重新允许。", "warning");
+      showToast("娴忚鍣ㄩ€氱煡鏉冮檺涓嶅彲鐢紱璇峰湪娴忚鍣ㄧ珯鐐硅缃腑閲嶆柊鍏佽銆?, "warning");
       return;
     }
     const current = loadAlertSettings();
     const saved = saveAlertSettings({ ...current, notificationsEnabled: enabled });
     if (!saved) {
       browserAlertToggle.checked = !enabled;
-      showToast("无法保存通知设置：浏览器存储不可用或空间不足", "error");
+      showToast("鏃犳硶淇濆瓨閫氱煡璁剧疆锛氭祻瑙堝櫒瀛樺偍涓嶅彲鐢ㄦ垨绌洪棿涓嶈冻", "error");
       return;
     }
-    showToast(enabled ? "浏览器通知已启用" : "浏览器通知已关闭", "info");
+    showToast(enabled ? "娴忚鍣ㄩ€氱煡宸插惎鐢? : "娴忚鍣ㄩ€氱煡宸插叧闂?, "info");
   });
   updateBrowserAlertPermissionUI();
 
@@ -1815,32 +1986,32 @@ function openSettingsModal(selectedProfileId = null) {
     const refreshInterval = Number.isFinite(parseInt(refreshInput?.value, 10)) ? parseInt(refreshInput.value, 10) : 10;
 
     if (backgroundFileInput.disabled && backgroundFileInput.files?.length) {
-      showToast("图片仍在处理中，请处理完成后再保存", "warning");
+      showToast("鍥剧墖浠嶅湪澶勭悊涓紝璇峰鐞嗗畬鎴愬悗鍐嶄繚瀛?, "warning");
       return;
     }
     if (backgroundImage === null) {
-      showToast("背景图片必须是有效的 HTTPS 图片链接，或通过本地图片上传选择", "error");
+      showToast("鑳屾櫙鍥剧墖蹇呴』鏄湁鏁堢殑 HTTPS 鍥剧墖閾炬帴锛屾垨閫氳繃鏈湴鍥剧墖涓婁紶閫夋嫨", "error");
       backgroundInput.focus();
       return;
     }
-    if (!name) { showToast("请输入配置名称", "error"); return; }
-    if (!url) { showToast("请输入 API URL", "error"); return; }
+    if (!name) { showToast("璇疯緭鍏ラ厤缃悕绉?, "error"); return; }
+    if (!url) { showToast("璇疯緭鍏?API URL", "error"); return; }
     const urlError = getApiUrlValidationError(url);
     if (urlError) {
-      showApiUrlValidationError(urlError, "无效的 URL");
+      showApiUrlValidationError(urlError, "鏃犳晥鐨?URL");
       return;
     }
     if (refreshInterval < 1 || refreshInterval > 120) {
-      showToast("刷新间隔必须在 1-120 秒之间", "error");
+      showToast("鍒锋柊闂撮殧蹇呴』鍦?1-120 绉掍箣闂?, "error");
       return;
     }
     if (/[\u0000-\u001F\u007F]/.test(name) || /[\u0000-\u001F\u007F]/.test(token)) {
-      showToast("配置名称和 Token 不能包含控制字符", "error");
+      showToast("閰嶇疆鍚嶇О鍜?Token 涓嶈兘鍖呭惈鎺у埗瀛楃", "error");
       return;
     }
 
     saveSettingsButton.disabled = true;
-    saveSettingsButton.textContent = "保存中...";
+    saveSettingsButton.textContent = "淇濆瓨涓?..";
 
     const profile = saveProfile({
       id: selectedId === "__new__" ? undefined : selectedId,
@@ -1852,11 +2023,11 @@ function openSettingsModal(selectedProfileId = null) {
     });
     if (!profile) {
       showToast(storageFailureMessage(
-        "配置保存失败：浏览器存储不可用或空间不足，请检查存储设置后重试",
-        "配置保存失败，而且浏览器存储未能完整恢复之前的状态。配置或凭据可能不一致，请清理此站点的浏览数据后重新配置",
+        "閰嶇疆淇濆瓨澶辫触锛氭祻瑙堝櫒瀛樺偍涓嶅彲鐢ㄦ垨绌洪棿涓嶈冻锛岃妫€鏌ュ瓨鍌ㄨ缃悗閲嶈瘯",
+        "閰嶇疆淇濆瓨澶辫触锛岃€屼笖娴忚鍣ㄥ瓨鍌ㄦ湭鑳藉畬鏁存仮澶嶄箣鍓嶇殑鐘舵€併€傞厤缃垨鍑嵁鍙兘涓嶄竴鑷达紝璇锋竻鐞嗘绔欑偣鐨勬祻瑙堟暟鎹悗閲嶆柊閰嶇疆",
       ), "error");
       saveSettingsButton.disabled = false;
-      saveSettingsButton.textContent = "保存并切换";
+      saveSettingsButton.textContent = "淇濆瓨骞跺垏鎹?;
       return;
     }
 
@@ -1865,15 +2036,15 @@ function openSettingsModal(selectedProfileId = null) {
       if (backgroundSaved) {
         applyBackgroundImage(backgroundImage);
       } else {
-        showToast("Proxy 配置已保存，但背景设置保存失败；请检查浏览器 localStorage 空间或权限", "warning");
+        showToast("Proxy 閰嶇疆宸蹭繚瀛橈紝浣嗚儗鏅缃繚瀛樺け璐ワ紱璇锋鏌ユ祻瑙堝櫒 localStorage 绌洪棿鎴栨潈闄?, "warning");
       }
       applyThemePreference(themePreference, { persist: true });
       await reconnectProfile(profile);
     } catch (err) {
-      showToast("配置已保存，但切换连接失败: " + (err?.message || "未知错误"), "error");
+      showToast("閰嶇疆宸蹭繚瀛橈紝浣嗗垏鎹㈣繛鎺ュけ璐? " + (err?.message || "鏈煡閿欒"), "error");
     } finally {
       saveSettingsButton.disabled = false;
-      saveSettingsButton.textContent = "保存并切换";
+      saveSettingsButton.textContent = "淇濆瓨骞跺垏鎹?;
     }
   });
 
@@ -1897,7 +2068,7 @@ function replaceSettingsModal(overlay, selectedProfileId = null) {
 
 function closeModal(overlay) {
   if (!overlay.parentNode) {
-    // Already detached — still need to release the ESC handler, which
+    // Already detached 鈥?still need to release the ESC handler, which
     // lives on `document` and would otherwise leak across opens.
     if (overlay._escHandler) {
       document.removeEventListener("keydown", overlay._escHandler);
@@ -1953,10 +2124,10 @@ async function fetchAndRender() {
       clearConfigWithWarning();
       resetStatusTracker(statusTracker);
       // Auth failure invalidates the persisted write flag (the token no
-      // longer matches), but a transient network/5xx does not — see
+      // longer matches), but a transient network/5xx does not 鈥?see
       // markDisconnected docs.
       markDisconnected({ clearWriteAccess: true });
-      showToast("会话过期，请重新登录", "error");
+      showToast("浼氳瘽杩囨湡锛岃閲嶆柊鐧诲綍", "error");
       renderConnectForm();
       stopAutoRefresh();
     } else {
@@ -1964,7 +2135,7 @@ async function fetchAndRender() {
       if (cached) {
         renderDashboard(cached.data, { stale: true, cachedAt: cached.savedAt });
       }
-      showToast(`刷新失败: ${err.message}`, "error");
+      showToast(`鍒锋柊澶辫触: ${err.message}`, "error");
     }
     return { status: "failed", notified: true };
   } finally {
@@ -1983,7 +2154,7 @@ function startAutoRefresh() {
     intervalMs,
     shouldRun: () => Boolean(getConfig()) && activeDashboardMode === "readonly",
     refresh: fetchAndRender,
-    onError: error => showToast(`刷新失败: ${error?.message || "未知错误"}`, "error"),
+    onError: error => showToast(`鍒锋柊澶辫触: ${error?.message || "鏈煡閿欒"}`, "error"),
   });
 }
 
@@ -2047,8 +2218,31 @@ async function init() {
     });
   }
 
+  // Close all modals and pickers (for Esc key)
+  function closeAllModals() {
+    closeModePicker();
+    const modals = document.querySelectorAll(".modal-overlay.open");
+    modals.forEach(modal => closeModal(modal));
+  }
+
+  // Wire shortcuts help button
+  const shortcutsHelpBtn = document.getElementById("shortcutsHelp");
+  if (shortcutsHelpBtn) {
+    shortcutsHelpBtn.addEventListener("click", showHelp);
+  }
+
+  // Register global keyboard shortcuts
+  registerKeyboardShortcuts({
+    showHelp,
+    refresh: fetchAndRender,
+    closeModals: closeAllModals,
+    openSettings: openSettingsModal,
+    toggleTheme,
+    highlightChartSeries,
+  });
+
   // Initial ribbon state: until a successful render proves otherwise, the
-  // panel is not actually talking to anything — paint it yellow so the
+  // panel is not actually talking to anything 鈥?paint it yellow so the
   // operator sees the not-connected state at a glance.
   setRibbonConnectState("disconnected");
 
@@ -2068,7 +2262,7 @@ async function init() {
     loadConfig,
     consumeConfigCleanupWarning,
     onConfigCleanupWarning: () => {
-      showToast("发现损坏的连接配置，但浏览器阻止清理；请清理此站点的浏览数据后重试", "warning");
+      showToast("鍙戠幇鎹熷潖鐨勮繛鎺ラ厤缃紝浣嗘祻瑙堝櫒闃绘娓呯悊锛涜娓呯悊姝ょ珯鐐圭殑娴忚鏁版嵁鍚庨噸璇?, "warning");
       disposeAdvancedHistoryChart();
     },
     loadActiveProfileId,
@@ -2076,7 +2270,7 @@ async function init() {
     renderSkeleton,
     dashboard: els.dashboard,
     fetchAndRender,
-    onFetchError: error => showToast(`刷新失败: ${error?.message || "未知错误"}`, "error"),
+    onFetchError: error => showToast(`鍒锋柊澶辫触: ${error?.message || "鏈煡閿欒"}`, "error"),
     getConfig,
     startAutoRefresh,
     renderConnectForm,
@@ -2109,3 +2303,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   init();
 });
+
+
+
