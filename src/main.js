@@ -142,20 +142,6 @@ function getApiUrlValidationError(value) {
 
 /** Return a localized validation reason for a Proxy API URL, or null when valid. */function getApiUrlValidationError(value) {  let parsed;  try {    parsed = new URL(value);  } catch {    return "invalid";  }  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "protocol";  if (parsed.username || parsed.password) return "credentials";  return null;}function showApiUrlValidationError(reason, invalidMessage = "无效的 URL 格式") {  const messages = {    invalid: invalidMessage,    protocol: "API URL 必须使用 HTTP 或 HTTPS",    credentials: "请勿在 API URL 中填写用户名或密码",  };  showToast(messages[reason] || invalidMessage, "error");}
 
-/* ==========================================================================
-   Theme Management
-   The theme is owned by storage.js 鈥?never read or write localStorage
-   directly here.
-   ========================================================================== */
-let systemThemeMediaQuery = null;
-let systemThemeChangeHandler = null;
-
-function resolveThemePreference(preference) {
-  if (preference !== "system") return preference === "light" ? "light" : "dark";
-  if (typeof window.matchMedia !== "function") return "dark";
-  return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-}
-
 function applyResolvedTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
   syncViewModeBadgeText(theme);
