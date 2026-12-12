@@ -14,6 +14,10 @@ function finiteNonNegative(value) {
     : null;
 }
 
+function cloneSample(sample) {
+  return { ...sample, hashrates: [...sample.hashrates] };
+}
+
 export function recordMetricSample(data, timestamp = Date.now(), scope = "default") {
   const nextScope = typeof scope === "string" && scope.length > 0 ? scope : "default";
   if (activeScope !== nextScope) {
@@ -29,6 +33,12 @@ export function recordMetricSample(data, timestamp = Date.now(), scope = "defaul
   const hashrate = finiteNonNegative(rawHashrate);
   if (hashrate === null) return getMetricHistory();
 
+  // Store all 6 hashrate values for series computation
+  const rawTotal = data?.hashrate?.total;
+  const hashrates = Array.isArray(rawTotal)
+    ? Array.from({ length: 6 }, (_, i) => finiteNonNegative(rawTotal[i]) ?? 0)
+    : [hashrate, 0, 0, 0, 0, 0];
+
   const last = samples[samples.length - 1];
   // An older response must not roll the chart backward.
   if (last && timestamp < last.timestamp) {
@@ -42,6 +52,7 @@ export function recordMetricSample(data, timestamp = Date.now(), scope = "defaul
   const sample = {
     timestamp,
     hashrate,
+    hashrates,
     miners: finiteNonNegative(data?.miners?.now),
     workers: finiteNonNegative(data?.workers),
   };
@@ -59,10 +70,31 @@ export function recordMetricSample(data, timestamp = Date.now(), scope = "defaul
 }
 
 export function getMetricHistory() {
-  return samples.map(sample => ({ ...sample }));
+  return samples.map(cloneSample);
 }
 
 export function clearMetricHistory() {
   samples = [];
   activeScope = null;
+}
+
+/**
+ * Return all session samples (shallow clones).
+ */
+export function getAllSamples() {
+  return samples.map(cloneSample);
+}
+
+/**
+ * Return samples within the last `rangeMs` milliseconds.
+ * @param {number} rangeMs - Time range in milliseconds (e.g., 3600000 for 1h)
+ */
+export function getSamplesInRange(rangeMs) {
+  if (!Number.isFinite(rangeMs) || rangeMs <= 0) {
+    return getAllSamples();
+  }
+  const cutoff = Date.now() - rangeMs;
+  return samples
+    .filter(sample => sample.timestamp >= cutoff)
+    .map(sample => ({ ...sample }));
 }
