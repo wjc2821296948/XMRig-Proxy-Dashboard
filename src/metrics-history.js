@@ -66,3 +66,25 @@ export function clearMetricHistory() {
   samples = [];
   activeScope = null;
 }
+
+/**
+ * Return all session samples as shallow clones.
+ * @returns {Array<{timestamp:number, hashrate:number, miners:number|null, workers:number|null}>}
+ */
+export function getAllSamples() {
+  return getMetricHistory();
+}
+
+/**
+ * Return samples within the last `rangeMs` milliseconds.
+ * An invalid or non-positive range returns the complete session history.
+ * @param {number} rangeMs - Time range in milliseconds (e.g. 3600000 for 1h)
+ * @returns {Array<{timestamp:number, hashrate:number, miners:number|null, workers:number|null}>}
+ */
+export function getSamplesInRange(rangeMs) {
+  if (!Number.isFinite(rangeMs) || rangeMs <= 0) {
+    return getAllSamples();
+  }
+  const cutoff = Date.now() - rangeMs;
+  return getAllSamples().filter(sample => sample.timestamp >= cutoff);
+}

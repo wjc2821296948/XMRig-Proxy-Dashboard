@@ -641,10 +641,60 @@ function renderConnectForm(prefill = {}) {
   latestSummaryData = null;
   clearMetricHistory();
   const { apiUrl = "", apiToken = "", remember = true } = prefill;
-  els.dashboard.innerHTML = `
+
+  // Only a genuinely new connection needs setup guidance. Failed logins and
+  // saved configurations retain the compact form so the error stays visible.
+  const showOnboarding = !getConfig() && !Boolean(apiUrl || apiToken);
+  const onboardingPanelHtml = `
+    <section class="onboarding-panel" aria-labelledby="onboarding-title">
+      <h3 id="onboarding-title" class="onboarding-title">快速开始</h3>
+      <ol class="onboarding-steps">
+        <li>
+          <span class="onboarding-step-number" aria-hidden="true"></span>
+          <div class="onboarding-step-content">
+            <strong>步骤 1：</strong>在 XMRig Proxy 配置中启用 HTTP API：
+            <pre class="onboarding-code"><code>{ "api": { "enabled": true, "port": 8080, "access-token": "..." } }</code></pre>
+          </div>
+        </li>
+        <li>
+          <span class="onboarding-step-number" aria-hidden="true"></span>
+          <div class="onboarding-step-content">
+            <strong>步骤 2：</strong>设置 <code>restricted: false</code> 以允许配置模式（可选）
+          </div>
+        </li>
+        <li>
+          <span class="onboarding-step-number" aria-hidden="true"></span>
+          <div class="onboarding-step-content">
+            <strong>步骤 3：</strong>配置 CORS：
+            <pre class="onboarding-code"><code>{ "cors_origins": ["https://your-dashboard.domain"] }</code></pre>
+          </div>
+        </li>
+        <li>
+          <span class="onboarding-step-number" aria-hidden="true"></span>
+          <div class="onboarding-step-content">
+            <strong>步骤 4：</strong>在下方填入 API URL（<code>http://host:8080/1/summary</code>）与 Token
+          </div>
+        </li>
+      </ol>
+      <details class="onboarding-faq">
+        <summary class="onboarding-faq-summary">常见问题</summary>
+        <div class="onboarding-faq-body">
+          <dl class="onboarding-faq-list">
+            <dt>跨域报错</dt>
+            <dd>检查 Proxy 的 <code>cors_origins</code> 配置，确保包含本面板的域名（如 <code>https://your-dashboard.domain</code>）。</dd>
+            <dt>401 Unauthorized</dt>
+            <dd>Token 不匹配或 Proxy 未配置 <code>access-token</code>。请确认两边填写的 Token 完全一致。</dd>
+          </dl>
+        </div>
+      </details>
+    </section>
+  `;
+
+  const connectFormHtml = `
     <div class="config-panel" role="dialog" aria-labelledby="connect-title">
       <p class="config-eyebrow">只读监控面板</p>
       <h2 id="connect-title" class="config-title">连接 XMRig Proxy</h2>
+      ${showOnboarding ? onboardingPanelHtml : ""}
       <div class="input-group">
         <label class="input-label" for="apiUrlInput">API URL</label>
         <input type="url" class="input-field" id="apiUrlInput" placeholder="http://your-proxy:8080/1/summary" value="${escapeHtml(apiUrl)}" required autocomplete="url">
@@ -669,6 +719,7 @@ function renderConnectForm(prefill = {}) {
       </p>
     </div>
   `;
+  els.dashboard.innerHTML = connectFormHtml;
 
   // Event listeners
   document.getElementById("connectBtn").addEventListener("click", handleConnect);
