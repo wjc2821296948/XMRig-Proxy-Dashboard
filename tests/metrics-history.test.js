@@ -4,6 +4,8 @@ import {
   MAX_HISTORY_SAMPLES,
   clearMetricHistory,
   getMetricHistory,
+  getAllSamples,
+  getSamplesInRange,
   recordMetricSample,
 } from "../src/metrics-history.js";
 
@@ -67,4 +69,30 @@ test("returns defensive copies so renderers cannot mutate stored samples", () =>
   const result = getMetricHistory();
   result[0].hashrate = 999;
   assert.equal(getMetricHistory()[0].hashrate, 10);
+});
+
+test("getAllSamples returns defensive copies of all session samples", () => {
+  recordMetricSample(payload(5), 1000);
+  recordMetricSample(payload(7), 2000);
+  const all = getAllSamples();
+  assert.equal(all.length, 2);
+  all[0].hashrate = 999;
+  assert.equal(getAllSamples()[0].hashrate, 5);
+});
+
+test("getSamplesInRange filters by time window and returns defensive copies", () => {
+  const now = Date.now();
+  recordMetricSample(payload(5), now - 7200000); // 2h ago
+  recordMetricSample(payload(7), now - 1800000); // 30m ago
+  recordMetricSample(payload(11), now - 60000);  // 1m ago
+
+  const lastHour = getSamplesInRange(3600000);
+  assert.equal(lastHour.length, 2);
+  assert.deepEqual(lastHour.map(s => s.hashrate), [7, 11]);
+
+  const all = getSamplesInRange(0);
+  assert.equal(all.length, 3);
+
+  const lastDay = getSamplesInRange(86400000);
+  assert.equal(lastDay.length, 3);
 });

@@ -53,10 +53,7 @@ test("template extraction is independent of surrounding declarations", () => {
 
 test("connection flow exposes labeled controls and keyboard submission", () => {
   const main = read("src/main.js");
-  const connect = extractTemplateLiteral(
-    main,
-    'const { apiUrl = "", apiToken = "", remember = true } = prefill;\n  els.dashboard.innerHTML =',
-  );
+  const connect = extractTemplateLiteral(main, "const connectFormHtml =");
 
   assert.match(connect, /role="dialog" aria-labelledby="connect-title"/);
   assert.match(connect, /<h2 id="connect-title"/);
@@ -66,6 +63,38 @@ test("connection flow exposes labeled controls and keyboard submission", () => {
     assert.match(main, new RegExp('getElementById\\("' + id + '"\\)\\.addEventListener\\("keydown"'));
   }
   assert.match(connect, /<label for="rememberMe">/);
+});
+
+test("first-time connection flow includes an accessible onboarding guide", () => {
+  const main = read("src/main.js");
+  const onboarding = extractTemplateLiteral(main, "const onboardingPanelHtml =");
+
+  assert.match(main, /const showOnboarding = !getConfig\(\) && !Boolean\(apiUrl \|\| apiToken\)/);
+  assert.match(main, /\$\{showOnboarding \? onboardingPanelHtml : ""\}/);
+  assert.match(onboarding, /<section class="onboarding-panel" aria-labelledby="onboarding-title">/);
+  assert.match(onboarding, /<h3 id="onboarding-title"/);
+  assert.equal((onboarding.match(/<li>/g) || []).length, 4);
+  assert.match(onboarding, /<details class="onboarding-faq">/);
+  assert.match(onboarding, /<summary class="onboarding-faq-summary">/);
+  assert.match(onboarding, /cors_origins/);
+  assert.match(onboarding, /401 Unauthorized/);
+  assert.doesNotMatch(onboarding, /锟|鈥|�/);
+});
+
+test("optional shortcuts help uses a unique template assignment", () => {
+  const main = read("src/main.js");
+  const hasShortcutsHelp = main.includes('id="shortcutsHelpModal"');
+  const hasUniqueAssignment = main.includes("const shortcutsModalHtml =");
+  assert.equal(
+    hasUniqueAssignment,
+    hasShortcutsHelp,
+    "shortcuts help markup must use const shortcutsModalHtml, not the shared modalHtml anchor",
+  );
+
+  if (hasShortcutsHelp) {
+    const shortcutsModalHtml = extractTemplateLiteral(main, "const shortcutsModalHtml =");
+    assert.match(shortcutsModalHtml, /role="dialog"[^>]+aria-modal="true"/);
+  }
 });
 
 test("settings dialog has a name, modal semantics, and labeled form controls", () => {
