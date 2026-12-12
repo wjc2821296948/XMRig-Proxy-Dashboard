@@ -43,13 +43,6 @@ import { registerSnapshotExport } from "./snapshot-export.js";
 import { clearMetricHistory, getMetricHistory, recordMetricSample } from "./metrics-history.js";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "./offline-snapshot.js";
 import { applyLocale, setLocalizedText, translateUiText } from "./i18n-ui.js";
-import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings, alertCooldownSeconds } from "./alert-preferences.js";
-import { transitionAlertState } from "./alert-rules.js";
-import {
-  getBrowserNotificationPermission,
-  requestBrowserNotificationPermission,
-  sendAlertNotification,
-} from "./alert-notifications.js";
 
 function processLocalAlerts(data) {
   const profileId = loadActiveProfileId() || "current";
@@ -937,6 +930,7 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
     : getStatusInfo(data, statusTracker);
   els.statusBadge.textContent = status.text;
   els.statusBadge.className = `status-badge ${status.cls}`;
+  els.statusBadge.title = status.detail || "";
   els.workerId.textContent = `Worker: ${data.worker_id || "未知"} | 版本: ${data.version || "未知"}`;
   els.lastUpdate.textContent = stale
     ? `缓存时间: ${new Date(cachedAt).toLocaleString()}`

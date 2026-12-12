@@ -22,7 +22,7 @@ test("cold start is waiting instead of online", () => {
   const tracker = createStatusTracker();
   assert.deepEqual(
     getStatusInfo(sample({ now: 0, max: 0, uptime: 10 }), tracker, 0),
-    { cls: "status-waiting", text: "等待中" },
+    { cls: "status-waiting", text: "等待中", detail: "Proxy 刚启动 10 秒，暂无矿工连接" },
   );
 });
 
@@ -30,16 +30,16 @@ test("recent peak replaces the sticky lifetime max", () => {
   const tracker = createStatusTracker();
   assert.deepEqual(
     getStatusInfo(sample({ now: 100, max: 100, uptime: 100 }), tracker, 0),
-    { cls: "status-online", text: "在线" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 100，接受率 0.00%" },
   );
   assert.deepEqual(
     getStatusInfo(sample({ now: 20, max: 100, uptime: 200 }), tracker, 10_000),
-    { cls: "status-warning", text: "预警" },
+    { cls: "status-warning", text: "预警", detail: "当前矿工数 20，近期峰值 100，低于 50% 阈值" },
   );
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 20, max: 100, uptime: 1_200 }), tracker, 16 * 60 * 1000),
-    { cls: "status-online", text: "在线" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 20，接受率 0.00%" },
   );
 });
 
@@ -49,12 +49,12 @@ test("brief zero-miner blips do not immediately go offline", () => {
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 0, max: 10, uptime: 110 }), tracker, 10_000),
-    { cls: "status-online", text: "在线" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，接受率 0.00%" },
   );
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 0, max: 10, uptime: 130 }), tracker, 30_001),
-    { cls: "status-offline", text: "离线" },
+    { cls: "status-offline", text: "离线", detail: "矿工数持续为 0 超过 20 秒" },
   );
 });
 
@@ -64,12 +64,12 @@ test("restart is detected from uptime reset", () => {
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 0, max: 10, uptime: 1 }), tracker, 10_000),
-    { cls: "status-restarting", text: "重启中" },
+    { cls: "status-restarting", text: "重启中", detail: "检测到 Proxy 进程重启（uptime 回退），正在等待矿工重新连接" },
   );
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 0, max: 0, uptime: 31 }), tracker, 40_001),
-    { cls: "status-offline", text: "离线" },
+    { cls: "status-offline", text: "离线", detail: "矿工数持续为 0 超过 20 秒" },
   );
 });
 
@@ -98,7 +98,7 @@ test("health uses accepted/rejected deltas from the results object", () => {
       tracker,
       10_000,
     ),
-    { cls: "status-warning", text: "预警" },
+    { cls: "status-warning", text: "预警", detail: "拒绝率 0.0% > 阈值 50.0%" },
   );
 });
 
@@ -117,7 +117,7 @@ test("health still works with a 120-second refresh interval", () => {
       tracker,
       120_000,
     ),
-    { cls: "status-warning", text: "预警" },
+    { cls: "status-warning", text: "预警", detail: "拒绝率 0.0% > 阈值 50.0%" },
   );
 });
 
@@ -136,7 +136,7 @@ test("small share counts do not create a health warning", () => {
       tracker,
       10_000,
     ),
-    { cls: "status-online", text: "在线" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，接受率 50.00%" },
   );
 });
 
@@ -148,17 +148,17 @@ test("recovery from offline requires two positive samples", () => {
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 0, max: 10, uptime: 140 }), tracker, 40_001),
-    { cls: "status-offline", text: "离线" },
+    { cls: "status-offline", text: "离线", detail: "矿工数持续为 0 超过 20 秒" },
   );
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 5, max: 10, uptime: 150 }), tracker, 50_000),
-    { cls: "status-warning", text: "预警" },
+    { cls: "status-warning", text: "预警", detail: "矿工刚恢复连接（第 1/2 次确认样本）" },
   );
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 5, max: 10, uptime: 160 }), tracker, 60_000),
-    { cls: "status-online", text: "在线" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 5，接受率 0.00%" },
   );
 });
 
@@ -167,12 +167,12 @@ test("fresh empty proxy stops waiting after the cold-start window", () => {
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 0, max: 0, uptime: 59 }), tracker, 0),
-    { cls: "status-waiting", text: "等待中" },
+    { cls: "status-waiting", text: "等待中", detail: "Proxy 刚启动 59 秒，暂无矿工连接" },
   );
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 0, max: 0, uptime: 61 }), tracker, 61_000),
-    { cls: "status-offline", text: "离线" },
+    { cls: "status-offline", text: "离线", detail: "矿工数持续为 0 超过 20 秒" },
   );
 });
 
@@ -183,12 +183,12 @@ test("rolling peak expires after the configured peak window", () => {
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 20, max: 100, uptime: 110 }), tracker, 10_000),
-    { cls: "status-warning", text: "预警" },
+    { cls: "status-warning", text: "预警", detail: "当前矿工数 20，近期峰值 100，低于 50% 阈值" },
   );
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 20, max: 100, uptime: 1_010 }), tracker, 16 * 60 * 1000),
-    { cls: "status-online", text: "在线" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 20，接受率 0.00%" },
   );
 });
 
@@ -207,7 +207,7 @@ test("counter resets do not create a false health warning", () => {
       tracker,
       10_000,
     ),
-    { cls: "status-online", text: "在线" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，接受率 100.00%" },
   );
 });
 
@@ -216,7 +216,7 @@ test("missing miner data is treated as offline without mutating tracker state", 
 
   assert.deepEqual(
     getStatusInfo(undefined, tracker, 0),
-    { cls: "status-offline", text: "离线" },
+    { cls: "status-offline", text: "离线", detail: "无法获取矿工数据，API 可能不可用或返回格式异常" },
   );
   assert.equal(tracker.samples.length, 0);
   assert.equal(tracker.previousUptime, null);
