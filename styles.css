@@ -1761,3 +1761,115 @@ body.has-custom-background {
 @media (max-width: 768px) {
   .header-actions .locale-selector { width: 100%; max-width: none; }
 }
+
+/* Chart controls (series toggles + time range) */
+.chart-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.chart-series-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.chart-series-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.65rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chart-series-item input[type=checkbox] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent-copper);
+}
+
+@media (max-width: 768px) {
+  .chart-controls {
+    width: 100%;
+    justify-content: stretch;
+  }
+  .chart-series-toggle {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .chart-time-range {
+    width: 100%;
+  }
+}
+
+/* input-field-sm for compact selectors */
+.input-field-sm {
+  min-height: 30px;
+  max-width: 8.5rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.input-field-sm:focus-visible {
+  outline: 2px solid var(--accent-copper);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .header-actions .input-field-sm { width: 100%; max-width: none; }
+}
+
+/* Shortcuts help modal table */
+.shortcuts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+}
+
+.shortcuts-table th,
+.shortcuts-table td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.shortcuts-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.shortcuts-table td.key {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--accent-copper);
+  white-space: nowrap;
+  width: 120px;
+}
+
+.shortcuts-table td.group {
+  color: var(--text-muted);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  width: 80px;
+}
+
+.shortcuts-table tbody tr:hover {
+  background: var(--bg-secondary);
+}
