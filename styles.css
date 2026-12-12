@@ -1761,3 +1761,79 @@ body.has-custom-background {
 @media (max-width: 768px) {
   .header-actions .locale-selector { width: 100%; max-width: none; }
 }
+
+/* Compact header controls for selecting a Proxy and its polling interval. */
+.input-field-sm {
+  min-height: 30px;
+  max-width: 8.5rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.input-field-sm:focus-visible {
+  outline: 2px solid var(--accent-copper);
+  outline-offset: 2px;
+}
+
+.input-field-sm:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+@media (max-width: 768px) {
+  .header-actions .input-field-sm { width: 100%; max-width: none; }
+}
+
+/* Lightweight chart controls (series toggles and time range). */
+.chart-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+.chart-series-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.chart-series-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--text-secondary);
+  font-size: 0.65rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chart-series-item input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent-copper);
+}
+
+@media (max-width: 768px) {
+  .chart-controls,
+  .chart-series-toggle {
+    width: 100%;
+  }
+
+  .chart-series-toggle {
+    justify-content: space-between;
+  }
+
+  .chart-controls .input-field-sm {
+    max-width: none;
+  }
+}
