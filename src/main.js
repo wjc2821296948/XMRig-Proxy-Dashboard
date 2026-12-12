@@ -40,7 +40,7 @@ import { escapeHtml } from "./escape-html.js";
 import { formatLoadAverage } from "./load-average.js";
 import { createBackgroundUploadGuard } from "./background-upload-guard.js";
 import { registerSnapshotExport } from "./snapshot-export.js";
-import { clearMetricHistory, getMetricHistory, recordMetricSample } from "./metrics-history.js";
+import { clearMetricHistory, getMetricHistory, recordMetricSample, getAllSamples, getSamplesInRange } from "./metrics-history.js";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "./offline-snapshot.js";
 import { applyLocale, setLocalizedText, translateUiText } from "./i18n-ui.js";
 import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings, alertCooldownSeconds } from "./alert-preferences.js";
@@ -93,6 +93,66 @@ let advancedHistoryChartRenderId = 0;
 let alertTransitionState = {};
 let alertStateProfileId = null;
 const statusTracker = createStatusTracker();
+
+// Chart interaction state (persisted in sessionStorage)
+const CHART_SERIES_KEY = "chartSeriesVisibility";
+const CHART_TIME_RANGE_KEY = "chartTimeRange";
+let chartSeriesVisibility = [true, true, true, true, true, true]; // 10s, 1m, 15m, 1h, 12h, 24h
+let chartTimeRangeMs = 3600000; // default 1h
+const TIME_RANGE_OPTIONS = [
+  { value: 3600000, label: "1h" },
+  { value: 21600000, label: "6h" },
+  { value: 86400000, label: "24h" },
+  { value: 604800000, label: "7d" },
+];
+const SERIES_LABELS = ["10s", "1m", "15m", "1h", "12h", "24h"];
+
+/**
+ * Load chart series visibility and time range from sessionStorage.
+ * Called once during initialization.
+ */
+function loadChartState() {
+  try {
+    const series = sessionStorage.getItem(CHART_SERIES_KEY);
+    if (series) {
+      const parsed = JSON.parse(series);
+      if (Array.isArray(parsed) && parsed.length === 6) {
+        chartSeriesVisibility = parsed.map(v => Boolean(v));
+      }
+    }
+    const timeRange = sessionStorage.getItem(CHART_TIME_RANGE_KEY);
+    if (timeRange) {
+      const parsed = parseInt(timeRange, 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        chartTimeRangeMs = parsed;
+      }
+    }
+  } catch {
+    // Ignore corrupted sessionStorage
+  }
+}
+
+/**
+ * Save chart series visibility to sessionStorage.
+ */
+function saveChartSeriesVisibility() {
+  try {
+    sessionStorage.setItem(CHART_SERIES_KEY, JSON.stringify(chartSeriesVisibility));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Save chart time range to sessionStorage.
+ */
+function saveChartTimeRange() {
+  try {
+    sessionStorage.setItem(CHART_TIME_RANGE_KEY, String(chartTimeRangeMs));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function disposeAdvancedHistoryChart() {
   advancedHistoryChartRenderId += 1;
@@ -786,28 +846,68 @@ async function handleConnect() {
  * Render a small trend chart from the bounded session-local metric samples.
  * All chart coordinates come from validated numeric samples.
  */
-function renderSessionHashrateTrend(samples) {
+function renderSessionHashrateTrend(samples, visibleSeries = [true, true, true, true, true, true], timeRangeMs = 3600000) {
   if (!Array.isArray(samples) || samples.length === 0) {
     return '<p class="history-empty">等待有效的算力采样…</p>';
+  }
+
+  // Apply time range filter
+  let filteredSamples = samples;
+  if (Number.isFinite(timeRangeMs) && timeRangeMs > 0) {
+    const cutoff = Date.now() - timeRangeMs;
+    filteredSamples = samples.filter(sample => sample.timestamp >= cutoff);
+  }
+  if (filteredSamples.length === 0) {
+    return '<p class="history-empty">所选时间范围内无采样数据</p>';
   }
 
   const width = 840;
   const height = 170;
   const padding = 34;
-  const maxHashrate = Math.max(...samples.map(sample => sample.hashrate), 1);
-  const points = samples.map((sample, index) => ({
-    ...sample,
-    x: samples.length === 1
+  const maxHashrate = Math.max(...filteredSamples.map(sample => sample.hashrate), 1);
+
+  // Compute x positions shared across all series
+  const xPositions = filteredSamples.map((_, index) =>
+    filteredSamples.length === 1
       ? width / 2
-      : padding + (index / (samples.length - 1)) * (width - padding * 2),
+      : padding + (index / (filteredSamples.length - 1)) * (width - padding * 2)
+  );
+
+  // Compute 6 separate series lines from the 6 hashrate values per sample
+  const seriesPaths = SERIES_LABELS.map((_, seriesIndex) => {
+    const seriesPoints = filteredSamples.map((sample, sampleIndex) => {
+      const hr = (sample.hashrates && sample.hashrates[seriesIndex] != null)
+        ? sample.hashrates[seriesIndex]
+        : (seriesIndex === 0 ? sample.hashrate : 0);
+      return {
+        x: xPositions[sampleIndex],
+        y: height - padding - (hr / maxHashrate) * (height - padding * 2),
+      };
+    });
+    const line = seriesPoints.map((point, index) =>
+      `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`
+    ).join(" ");
+    const first = seriesPoints[0];
+    const last = seriesPoints[seriesPoints.length - 1];
+    const area = `${line} L ${last.x.toFixed(2)} ${height - padding} L ${first.x.toFixed(2)} ${height - padding} Z`;
+    return { line, area };
+  });
+
+  // Build points for circles (based on primary hashrate for tooltips)
+  const points = filteredSamples.map((sample, index) => ({
+    ...sample,
+    x: xPositions[index],
     y: height - padding - (sample.hashrate / maxHashrate) * (height - padding * 2),
   }));
-  const line = points.map((point, index) =>
-    `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`
-  ).join(" ");
-  const first = points[0];
-  const last = points[points.length - 1];
-  const area = `${line} L ${last.x.toFixed(2)} ${height - padding} L ${first.x.toFixed(2)} ${height - padding} Z`;
+
+  const chartColors = [
+    "var(--chart-blue)",
+    "var(--chart-purple)",
+    "var(--chart-cyan)",
+    "var(--chart-green)",
+    "var(--chart-yellow)",
+    "var(--chart-red)",
+  ];
 
   return `
     <svg class="session-hashrate-trend" viewBox="0 0 ${width} ${height}" role="img"
@@ -824,11 +924,18 @@ function renderSessionHashrateTrend(samples) {
         <line x1="${padding}" y1="${height / 2}" x2="${width - padding}" y2="${height / 2}"/>
         <line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}"/>
       </g>
-      <path class="history-chart-area" d="${area}"/>
-      <path class="history-chart-line" d="${line}"/>
+      <!-- Area under curve (only if at least one series visible) -->
+      ${visibleSeries.some(v => v) ? `<path class="history-chart-area" d="${seriesPaths[0].area}"/>` : ''}
+      <!-- Line segments with different colors (only visible series) -->
+      ${visibleSeries.map((vis, i) => vis ? `
+        <path class="history-chart-line" d="${seriesPaths[i].line}" stroke="${chartColors[i]}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${i === 3 ? '8,4' : 'none'}"/>
+      ` : '').join('')}
+      <!-- Data points with individual colors -->
       ${points.map((point, index) => `
         <circle class="history-chart-point" cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}"
-                r="${index === points.length - 1 ? 4.5 : 2.8}">
+                r="${index === points.length - 1 ? 4.5 : 2.8}"
+                data-timestamp="${point.timestamp}" data-hashrate="${point.hashrate}"
+                data-miners="${point.miners ?? ''}" data-workers="${point.workers ?? ''}">
           <title>${escapeHtml(formatHashrate(point.hashrate))} · ${escapeHtml(new Date(point.timestamp).toLocaleTimeString())}</title>
         </circle>
       `).join("")}
@@ -921,6 +1028,73 @@ function initSessionHistoryChart(samples) {
   }
 }
 
+/**
+ * Initialize chart series toggle and time range event listeners.
+ * Called once after the dashboard is first rendered.
+ */
+function initHistoryChartControls() {
+  // Series toggle checkboxes (desktop)
+  const seriesContainer = document.querySelector(".chart-series-toggle");
+  if (seriesContainer) {
+    seriesContainer.addEventListener("change", e => {
+      const checkbox = e.target.closest('input[type="checkbox"]');
+      if (!checkbox) return;
+      const index = parseInt(checkbox.value, 10);
+      if (Number.isFinite(index) && index >= 0 && index < chartSeriesVisibility.length) {
+        chartSeriesVisibility[index] = checkbox.checked;
+        saveChartSeriesVisibility();
+        rerenderHistoryChart();
+      }
+    });
+  }
+
+  // Time range selector
+  const timeRangeSelect = document.getElementById("chartTimeRange");
+  if (timeRangeSelect) {
+    timeRangeSelect.addEventListener("change", () => {
+      const value = parseInt(timeRangeSelect.value, 10);
+      if (Number.isFinite(value) && value > 0) {
+        chartTimeRangeMs = value;
+        saveChartTimeRange();
+        rerenderHistoryChart();
+      }
+    });
+  }
+
+  // Click on history chart points to show detailed tooltip
+  const historyChart = document.getElementById("sessionHistoryChart");
+  if (historyChart) {
+    historyChart.addEventListener("click", e => {
+      const point = e.target.closest(".history-chart-point");
+      if (!point) return;
+      const timestamp = parseInt(point.dataset.timestamp, 10);
+      const hashrate = parseFloat(point.dataset.hashrate);
+      const miners = point.dataset.miners;
+      const workers = point.dataset.workers;
+      if (!Number.isFinite(timestamp) || !Number.isFinite(hashrate)) return;
+
+      const date = new Date(timestamp);
+      const timeStr = date.toLocaleTimeString();
+      const dateStr = date.toLocaleDateString();
+      const minersStr = miners !== "" ? `矿工: ${miners}` : "";
+      const workersStr = workers !== "" ? `工人: ${workers}` : "";
+      const details = [minersStr, workersStr].filter(Boolean).join(" · ");
+
+      showToast(`${timeStr} ${dateStr} — ${formatHashrate(hashrate)}${details ? ` (${details})` : ""}`, "info", 5000);
+    });
+  }
+}
+
+/**
+ * Re-render only the session history chart without a full dashboard refresh.
+ */
+function rerenderHistoryChart() {
+  const historySamples = getAllSamples();
+  const container = document.getElementById("sessionHistoryChart");
+  if (!container) return;
+  container.innerHTML = renderSessionHashrateTrend(historySamples, chartSeriesVisibility, chartTimeRangeMs);
+}
+
 /* ==========================================================================
    Dashboard Rendering
    ========================================================================== */
@@ -930,7 +1104,7 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
   const historySamples = stale
     ? getMetricHistory()
     : recordMetricSample(data, Date.now(), loadActiveProfileId() || "current");
-  const sessionHashrateTrend = renderSessionHashrateTrend(historySamples);
+  const sessionHashrateTrend = renderSessionHashrateTrend(historySamples, chartSeriesVisibility, chartTimeRangeMs);
   // Header info
   const status = stale
     ? { cls: "status-warning", text: "离线缓存" }
@@ -1080,8 +1254,23 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
             <div class="card-title">会话算力趋势</div>
             <div class="card-label">最近 30 次成功刷新 · 切换配置或重新连接后重置 · 仅保留在当前页面会话</div>
           </div>
-          <button class="history-chart-toggle" id="toggleAdvancedHistoryChart" type="button"
-                  aria-pressed="false">启用交互式图表</button>
+          <div class="chart-controls">
+            <div class="chart-series-toggle" aria-label="显示/隐藏时间窗口">
+              ${SERIES_LABELS.map((label, i) => `
+                <label class="chart-series-item">
+                  <input type="checkbox" value="${i}" ${chartSeriesVisibility[i] ? "checked" : ""}>
+                  <span>${label}</span>
+                </label>
+              `).join("")}
+            </div>
+            <select id="chartTimeRange" class="input-field input-field-sm" aria-label="图表时间范围">
+              ${TIME_RANGE_OPTIONS.map(opt => `
+                <option value="${opt.value}" ${chartTimeRangeMs === opt.value ? "selected" : ""}>${opt.label}</option>
+              `).join("")}
+            </select>
+            <button class="history-chart-toggle" id="toggleAdvancedHistoryChart" type="button"
+                    aria-pressed="false">启用交互式图表</button>
+          </div>
         </div>
         <div class="history-chart" id="sessionHistoryChart">${sessionHashrateTrend}</div>
         <p class="history-chart-status" id="sessionHistoryChartStatus" role="status" aria-live="polite"></p>
@@ -1142,6 +1331,7 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
   els.dashboard.innerHTML = html;
   els.dashboard.className = "";
   initSessionHistoryChart(historySamples);
+  initHistoryChartControls();
 
   // Initialize chart point tooltips (one delegated listener per chart,
   // instead of one per data point per render).
@@ -2004,6 +2194,9 @@ function stopAutoRefresh() {
 async function init() {
   // Initialize theme
   initTheme();
+
+  // Load chart interaction state from sessionStorage
+  loadChartState();
 
   // Wire settings button
   els.editUrl.addEventListener("click", openSettingsModal);

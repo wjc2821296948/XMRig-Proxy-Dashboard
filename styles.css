@@ -1729,6 +1729,62 @@ body.has-custom-background {
   cursor: progress;
 }
 
+/* Chart controls (series toggles + time range). */
+.chart-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.chart-series-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.chart-series-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.65rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chart-series-item input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent-copper);
+}
+
+.chart-controls .input-field-sm {
+  width: auto;
+  min-height: 30px;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 768px) {
+  .chart-controls {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .chart-series-toggle {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .chart-controls .input-field-sm {
+    flex: 1;
+  }
+}
+
 .history-chart-status {
   min-height: 1.1rem;
   margin: 0.15rem 0 0;
