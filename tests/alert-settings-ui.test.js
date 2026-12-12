@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { translateUiText } from "../src/i18n-ui.js";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const main = readFileSync(join(root, "src/main.js"), "utf8");
+const main = readFileSync(join(root, "src/main.js"), "utf8").replace(/\r\n/g, "\n");
 const css = readFileSync(join(root, "styles.css"), "utf8");
 
 test("settings modal exposes all local alert thresholds and cooldown controls", () => {
@@ -99,4 +99,28 @@ test("enabling or disabling browser notifications preserves tracked alert transi
   const processEnd = main.indexOf("function clearConfigWithWarning", processStart);
   const processHandler = main.slice(processStart, processEnd);
   assert.ok(processHandler.indexOf("alertTransitionState = result.nextState") < processHandler.indexOf("if (!preferences.notificationsEnabled"));
+});
+
+test("settings modal exposes an accessible alert test preview", () => {
+  assert.match(main, /id="testAlertSettings"[^>]*>测试告警规则</);
+  assert.match(main, /class="alert-preview" id="alertPreview" role="status" aria-live="polite"/);
+  assert.match(css, /\.alert-preview\s*\{/);
+  assert.match(css, /\.alert-preview:empty\s*\{\s*display:\s*none;/);
+});
+
+test("alert test preview uses current data without changing live alert state", () => {
+  const handlerStart = main.indexOf('testAlertSettingsButton.addEventListener("click"');
+  const handlerEnd = main.indexOf('const browserAlertToggle =', handlerStart);
+  assert.notEqual(handlerStart, -1);
+  assert.notEqual(handlerEnd, -1);
+  const handler = main.slice(handlerStart, handlerEnd);
+
+  assert.match(handler, /let data = latestSummaryData/);
+  assert.match(handler, /data = await request\("\/1\/summary"\)/);
+  assert.match(handler, /testAlertRules\(data, preferences, alertTransitionState\)/);
+  assert.match(handler, /row\.textContent = message/);
+  assert.match(handler, /alertPreview\.replaceChildren/);
+  assert.doesNotMatch(handler, /alertTransitionState\s*=/);
+  assert.doesNotMatch(handler, /processLocalAlerts|sendAlertNotification|saveAlertSettings/);
+  assert.doesNotMatch(handler, /innerHTML/);
 });
