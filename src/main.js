@@ -94,6 +94,20 @@ let alertTransitionState = {};
 let alertStateProfileId = null;
 const statusTracker = createStatusTracker();
 
+// Chart interaction state (persisted in sessionStorage).
+const CHART_SERIES_KEY = "chartSeriesVisibility";
+const CHART_TIME_RANGE_KEY = "chartTimeRange";
+let chartSeriesVisibility = [true, true, true, true, true, true]; // 10s, 1m, 15m, 1h, 12h, 24h
+let chartTimeRangeMs = 3600000; // default 1h
+const TIME_RANGE_OPTIONS = [
+  { value: 3600000, label: "1h" },
+  { value: 21600000, label: "6h" },
+  { value: 86400000, label: "24h" },
+  { value: 604800000, label: "7d" },
+];
+const SERIES_LABELS = ["10s", "1m", "15m", "1h", "12h", "24h"];
+
+
 function disposeAdvancedHistoryChart() {
   advancedHistoryChartRenderId += 1;
   advancedHistoryChartMountController?.abort();
@@ -105,6 +119,49 @@ function disposeAdvancedHistoryChart() {
       // Chart cleanup must never block login, logout, or dashboard rendering.
     }
     advancedHistoryChartCleanup = null;
+  }
+}
+
+/**
+ * Load chart series visibility and time range from sessionStorage.
+ * Called once during initialization.
+ */
+function loadChartState() {
+  try {
+    const series = sessionStorage.getItem(CHART_SERIES_KEY);
+    if (series) {
+      const parsed = JSON.parse(series);
+      if (Array.isArray(parsed) && parsed.length === 6) {
+        chartSeriesVisibility = parsed.map(v => Boolean(v));
+      }
+    }
+    const timeRange = sessionStorage.getItem(CHART_TIME_RANGE_KEY);
+    if (timeRange) {
+      const parsed = parseInt(timeRange, 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        chartTimeRangeMs = parsed;
+      }
+    }
+  } catch {
+    // Ignore corrupted sessionStorage.
+  }
+}
+
+/** Save chart series visibility to sessionStorage. */
+function saveChartSeriesVisibility() {
+  try {
+    sessionStorage.setItem(CHART_SERIES_KEY, JSON.stringify(chartSeriesVisibility));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+/** Save chart time range to sessionStorage. */
+function saveChartTimeRange() {
+  try {
+    sessionStorage.setItem(CHART_TIME_RANGE_KEY, String(chartTimeRangeMs));
+  } catch {
+    // Ignore storage errors.
   }
 }
 
@@ -370,6 +427,8 @@ const els = {
   lastUpdate: document.getElementById("lastUpdate"),
   editUrl: document.getElementById("editUrl"),
   viewModeBadge: document.getElementById("viewModeBadge"),
+  proxySwitcher: document.getElementById("proxySwitcher"),
+  refreshInterval: document.getElementById("refreshInterval"),
 };
 
 /* ==========================================================================
@@ -633,6 +692,128 @@ function renderConfigPlaceholder() {
   });
 }
 
+/** Populate the header Proxy switcher with saved profiles and the current selection. */
+function populateProxySwitcher() {
+  const select = els.proxySwitcher;
+  if (!select) return;
+  const profiles = loadProfiles();
+  const activeId = loadActiveProfileId();
+
+  const options = profiles.map(profile => {
+    const option = document.createElement("option");
+    option.value = profile.id;
+    option.textContent = profile.name;
+    option.dataset.userContent = "true";
+    if (profile.id === activeId) option.selected = true;
+    return option;
+  });
+
+  const newOption = document.createElement("option");
+  newOption.value = "__new__";
+  newOption.textContent = "+ 新建 Proxy";
+  options.push(newOption);
+
+  select.replaceChildren(...options);
+  if (!activeId && profiles.length > 0) {
+    select.value = profiles[0].id;
+  }
+}
+
+/** Sync the refresh-interval selector with the active profile's saved value. */
+function syncRefreshIntervalSelector() {
+  const select = els.refreshInterval;
+  if (!select) return;
+  const activeProfile = getActiveProfile();
+  select.disabled = !activeProfile;
+  const value = activeProfile?.refreshInterval ?? 10;
+
+  // Remove stale custom options, then add the current value if it is not one of the presets.
+  select.querySelectorAll("option[data-custom]").forEach(option => option.remove());
+  const presetValues = ["5", "10", "30", "60", "120"];
+  if (!presetValues.includes(String(value))) {
+    const option = document.createElement("option");
+    option.value = String(value);
+    option.textContent = `${value}s`;
+    option.dataset.custom = "true";
+    select.appendChild(option);
+  }
+  select.value = String(value);
+}
+
+/** Refresh both header controls from the current profile state. */
+function syncHeaderControls() {
+  populateProxySwitcher();
+  syncRefreshIntervalSelector();
+}
+
+let proxySwitchPending = false;
+
+/** Bind the persistent header controls once during application startup. */
+function initializeHeaderControls() {
+  syncHeaderControls();
+
+  els.proxySwitcher?.addEventListener("change", async () => {
+    if (proxySwitchPending) return;
+    const requestedId = els.proxySwitcher.value;
+    if (requestedId === "__new__") {
+      populateProxySwitcher();
+      openSettingsModal("__new__");
+      return;
+    }
+    if (requestedId === loadActiveProfileId()) return;
+
+    proxySwitchPending = true;
+    els.proxySwitcher.disabled = true;
+    try {
+      const profile = setActiveProfile(requestedId);
+      if (!profile) {
+        showToast(storageFailureMessage(
+          "无法切换配置：浏览器存储不可用或空间不足，原连接状态已尽力保留",
+          "切换失败，而且浏览器存储未能完整恢复原连接状态。请清理此站点的浏览数据后重新配置",
+        ), "error");
+        populateProxySwitcher();
+        return;
+      }
+      await reconnectProfile(profile);
+    } finally {
+      proxySwitchPending = false;
+      els.proxySwitcher.disabled = false;
+      syncHeaderControls();
+    }
+  });
+
+  els.refreshInterval?.addEventListener("change", () => {
+    const activeProfile = getActiveProfile();
+    if (!activeProfile) {
+      syncRefreshIntervalSelector();
+      return;
+    }
+
+    const refreshInterval = Number(els.refreshInterval.value);
+    if (!Number.isInteger(refreshInterval) || refreshInterval < 1 || refreshInterval > 120) {
+      syncRefreshIntervalSelector();
+      showToast("刷新间隔必须在 1-120 秒之间", "error");
+      return;
+    }
+    if (refreshInterval === activeProfile.refreshInterval) return;
+
+    const savedProfile = saveProfile({ ...activeProfile, refreshInterval });
+    if (!savedProfile) {
+      syncRefreshIntervalSelector();
+      showToast(storageFailureMessage(
+        "配置保存失败：浏览器存储不可用或空间不足，请检查存储设置后重试",
+        "配置保存失败，而且浏览器存储未能完整恢复之前的状态。配置或凭据可能不一致，请清理此站点的浏览数据后重新配置",
+      ), "error");
+      return;
+    }
+
+    stopAutoRefresh();
+    startAutoRefresh();
+    syncRefreshIntervalSelector();
+    showToast(`刷新间隔已更新为 ${refreshInterval} 秒`, "info");
+  });
+}
+
 /* ==========================================================================
    Connection Form Rendering
    ========================================================================== */
@@ -640,6 +821,7 @@ function renderConnectForm(prefill = {}) {
   disposeAdvancedHistoryChart();
   latestSummaryData = null;
   clearMetricHistory();
+  syncHeaderControls();
   const { apiUrl = "", apiToken = "", remember = true } = prefill;
   els.dashboard.innerHTML = `
     <div class="config-panel" role="dialog" aria-labelledby="connect-title">
@@ -727,6 +909,7 @@ async function handleConnect() {
     ), "error");
     return;
   }
+  syncHeaderControls();
 
   // Show loading skeleton
   disposeAdvancedHistoryChart();
@@ -784,34 +967,100 @@ async function handleConnect() {
 
 /**
  * Render a small trend chart from the bounded session-local metric samples.
- * All chart coordinates come from validated numeric samples.
+ * Each of the six hashrate windows (10s, 1m, 15m, 1h, 12h, 24h) is drawn
+ * as an independent line using the per-sample `hashrates` array. Only the
+ * series whose checkbox is checked are shown, and the time-range filter
+ * keeps the view within the selected window.
  */
-function renderSessionHashrateTrend(samples) {
+function renderSessionHashrateTrend(
+  samples,
+  visibleSeries = [true, true, true, true, true, true],
+  timeRangeMs = 3600000
+) {
   if (!Array.isArray(samples) || samples.length === 0) {
     return '<p class="history-empty">等待有效的算力采样…</p>';
+  }
+
+  let filteredSamples = samples;
+  if (Number.isFinite(timeRangeMs) && timeRangeMs > 0) {
+    const cutoff = Date.now() - timeRangeMs;
+    filteredSamples = samples.filter(sample => sample.timestamp >= cutoff);
+    if (filteredSamples.length === 0) {
+      return '<p class="history-empty">所选时间范围内无采样数据</p>';
+    }
   }
 
   const width = 840;
   const height = 170;
   const padding = 34;
-  const maxHashrate = Math.max(...samples.map(sample => sample.hashrate), 1);
-  const points = samples.map((sample, index) => ({
-    ...sample,
-    x: samples.length === 1
+
+  const finiteNonNegative = value =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+
+  // Global maximum across all visible series (shared Y scale).
+  let maxHashrate = 1;
+  for (let seriesIdx = 0; seriesIdx < 6; seriesIdx++) {
+    if (!visibleSeries[seriesIdx]) continue;
+    for (const sample of filteredSamples) {
+      const raw = Array.isArray(sample.hashrates) ? sample.hashrates[seriesIdx] : (seriesIdx === 0 ? sample.hashrate : 0);
+      const value = finiteNonNegative(raw) ?? 0;
+      if (value > maxHashrate) maxHashrate = value;
+    }
+  }
+
+  // Shared X coordinates.
+  const xCoords = filteredSamples.map((_, idx) =>
+    filteredSamples.length === 1
       ? width / 2
-      : padding + (index / (samples.length - 1)) * (width - padding * 2),
-    y: height - padding - (sample.hashrate / maxHashrate) * (height - padding * 2),
-  }));
-  const line = points.map((point, index) =>
-    `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`
-  ).join(" ");
-  const first = points[0];
-  const last = points[points.length - 1];
-  const area = `${line} L ${last.x.toFixed(2)} ${height - padding} L ${first.x.toFixed(2)} ${height - padding} Z`;
+      : padding + (idx / (filteredSamples.length - 1)) * (width - padding * 2)
+  );
+
+  const chartColors = [
+    "var(--chart-blue)",
+    "var(--chart-purple)",
+    "var(--chart-cyan)",
+    "var(--chart-green)",
+    "var(--chart-yellow)",
+    "var(--chart-red)",
+  ];
+
+  // Build one <path> per visible series.
+  const seriesPaths = [];
+  const seriesPointsMarkup = [];
+
+  for (let seriesIdx = 0; seriesIdx < 6; seriesIdx++) {
+    if (!visibleSeries[seriesIdx]) continue;
+
+    const points = filteredSamples.map((sample, idx) => {
+      const raw = Array.isArray(sample.hashrates) ? sample.hashrates[seriesIdx] : (seriesIdx === 0 ? sample.hashrate : 0);
+      const value = finiteNonNegative(raw) ?? 0;
+      const x = xCoords[idx];
+      const y = height - padding - (value / maxHashrate) * (height - padding * 2);
+      return { x, y, value };
+    });
+
+    const d = points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(" ");
+    seriesPaths.push({ d, seriesIdx });
+
+    const seriesPoints = points.map((p, idx) => `
+      <circle class="history-chart-point" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}"
+        r="${idx === points.length - 1 ? 4.5 : 2.8}"
+        data-series="${seriesIdx}"
+        style="display: block;">
+        <title>${escapeHtml(formatHashrate(p.value))} · ${escapeHtml(new Date(filteredSamples[idx].timestamp).toLocaleTimeString())}</title>
+      </circle>
+    `).join("");
+    seriesPointsMarkup.push(seriesPoints);
+  }
+
+  // Area under the first visible series (keeps the old filled look).
+  const area = seriesPaths[0]
+    ? `${seriesPaths[0].d} L ${xCoords[xCoords.length - 1].toFixed(2)} ${height - padding} L ${xCoords[0].toFixed(2)} ${height - padding} Z`
+    : "";
 
   return `
     <svg class="session-hashrate-trend" viewBox="0 0 ${width} ${height}" role="img"
-         aria-label="最近 ${points.length} 次成功刷新的算力趋势">
+         aria-label="最近 ${filteredSamples.length} 次成功刷新的算力趋势">
       <title>最近算力趋势（当前配置、本次页面会话）</title>
       <defs>
         <linearGradient id="sessionHashrateFill" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -824,14 +1073,17 @@ function renderSessionHashrateTrend(samples) {
         <line x1="${padding}" y1="${height / 2}" x2="${width - padding}" y2="${height / 2}"/>
         <line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}"/>
       </g>
-      <path class="history-chart-area" d="${area}"/>
-      <path class="history-chart-line" d="${line}"/>
-      ${points.map((point, index) => `
-        <circle class="history-chart-point" cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}"
-                r="${index === points.length - 1 ? 4.5 : 2.8}">
-          <title>${escapeHtml(formatHashrate(point.hashrate))} · ${escapeHtml(new Date(point.timestamp).toLocaleTimeString())}</title>
-        </circle>
-      `).join("")}
+      ${area ? `<path class="history-chart-area" d="${area}"/>` : ""}
+      ${seriesPaths.map(s => `
+        <path class="history-chart-line"
+              data-series="${s.seriesIdx}"
+              d="${s.d}"
+              stroke="${chartColors[s.seriesIdx]}"
+              stroke-width="2"
+              fill="none"
+              stroke-linecap="round"
+              stroke-linejoin="round"/>`).join("")}
+      ${seriesPointsMarkup.join("")}
       <text class="history-axis-label" x="${padding}" y="${height - 5}">较早</text>
       <text class="history-axis-label" x="${width - padding}" y="${height - 5}" text-anchor="end">最近</text>
     </svg>
@@ -893,7 +1145,7 @@ function initSessionHistoryChart(samples) {
   const status = document.getElementById("sessionHistoryChartStatus");
   if (!container || !button || !status) return;
 
-  const fallbackNodes = Array.from(container.childNodes, node => node.cloneNode(true));
+  let fallbackNodes = Array.from(container.childNodes, node => node.cloneNode(true));
 
   button.textContent = advancedHistoryChartEnabled ? "切换到轻量图表" : "启用交互式图表";
   button.setAttribute("aria-pressed", String(advancedHistoryChartEnabled));
@@ -919,6 +1171,43 @@ function initSessionHistoryChart(samples) {
   } else {
     status.textContent = "当前使用轻量 SVG 图表。";
   }
+
+  // Lightweight chart controls live outside #sessionHistoryChart, so bind
+  // against document (not the SVG container). Redraw the SVG in place without
+  // recursively attaching more listeners to the toolbar controls.
+  const redrawLightweightChart = () => {
+    container.innerHTML = renderSessionHashrateTrend(samples, chartSeriesVisibility, chartTimeRangeMs);
+    fallbackNodes = Array.from(container.childNodes, node => node.cloneNode(true));
+  };
+  const useLightweightChart = () => {
+    if (!advancedHistoryChartEnabled) return;
+    advancedHistoryChartEnabled = false;
+    disposeAdvancedHistoryChart();
+    button.textContent = "启用交互式图表";
+    button.setAttribute("aria-pressed", "false");
+    status.textContent = "当前使用轻量 SVG 图表。";
+  };
+
+  document.querySelectorAll(".chart-series-toggle input[type=checkbox]").forEach(checkbox => {
+    checkbox.addEventListener("change", () => {
+      const seriesIndex = Number.parseInt(checkbox.value, 10);
+      if (!Number.isInteger(seriesIndex) || seriesIndex < 0 || seriesIndex >= SERIES_LABELS.length) return;
+      chartSeriesVisibility[seriesIndex] = checkbox.checked;
+      saveChartSeriesVisibility();
+      useLightweightChart();
+      redrawLightweightChart();
+    });
+  });
+
+  const timeRangeSelect = document.getElementById("chartTimeRange");
+  timeRangeSelect?.addEventListener("change", () => {
+    const value = Number.parseInt(timeRangeSelect.value, 10);
+    if (!TIME_RANGE_OPTIONS.some(option => option.value === value)) return;
+    chartTimeRangeMs = value;
+    saveChartTimeRange();
+    useLightweightChart();
+    redrawLightweightChart();
+  });
 }
 
 /* ==========================================================================
@@ -930,7 +1219,7 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
   const historySamples = stale
     ? getMetricHistory()
     : recordMetricSample(data, Date.now(), loadActiveProfileId() || "current");
-  const sessionHashrateTrend = renderSessionHashrateTrend(historySamples);
+  const sessionHashrateTrend = renderSessionHashrateTrend(historySamples, chartSeriesVisibility, chartTimeRangeMs);
   // Header info
   const status = stale
     ? { cls: "status-warning", text: "离线缓存" }
@@ -1080,8 +1369,23 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
             <div class="card-title">会话算力趋势</div>
             <div class="card-label">最近 30 次成功刷新 · 切换配置或重新连接后重置 · 仅保留在当前页面会话</div>
           </div>
-          <button class="history-chart-toggle" id="toggleAdvancedHistoryChart" type="button"
-                  aria-pressed="false">启用交互式图表</button>
+          <div class="chart-controls">
+            <div class="chart-series-toggle" aria-label="显示/隐藏时间窗口">
+              ${SERIES_LABELS.map((label, i) => `
+                <label class="chart-series-item">
+                  <input type="checkbox" value="${i}" ${chartSeriesVisibility[i] ? "checked" : ""}>
+                  <span>${label}</span>
+                </label>
+              `).join("")}
+            </div>
+            <select id="chartTimeRange" class="input-field input-field-sm" aria-label="图表时间范围">
+              ${TIME_RANGE_OPTIONS.map(opt => `
+                <option value="${opt.value}" ${chartTimeRangeMs === opt.value ? "selected" : ""}>${opt.label}</option>
+              `).join("")}
+            </select>
+            <button class="history-chart-toggle" id="toggleAdvancedHistoryChart" type="button"
+                    aria-pressed="false">启用交互式图表</button>
+          </div>
         </div>
         <div class="history-chart" id="sessionHistoryChart">${sessionHashrateTrend}</div>
         <p class="history-chart-status" id="sessionHistoryChartStatus" role="status" aria-live="polite"></p>
@@ -1188,6 +1492,45 @@ function initChartTooltips() {
 /* ==========================================================================
    Settings Modal
    ========================================================================== */
+/**
+ * Stop the previous profile's polling/request and connect to an already-active
+ * profile. Shared by the settings dialog and the header Proxy switcher.
+ */
+async function reconnectProfile(profile, overlay = null) {
+  disposeAdvancedHistoryChart();
+  stopAutoRefresh();
+  if (overlay) closeModal(overlay);
+  syncHeaderControls();
+  showToast("正在连接 " + profile.name + "...", "info");
+  renderSkeleton(els.dashboard, 6);
+  resetStatusTracker(statusTracker);
+  try {
+    const summaryPromise = request("/1/summary");
+    const probePromise = probeWriteAccess();
+    const data = await summaryPromise;
+    renderDashboard(data);
+    applyProbeResult(await probePromise, true);
+    setRibbonConnectState("connected");
+    syncModePickerAltRow();
+    startAutoRefresh();
+    showToast("已切换到 " + profile.name, "success");
+  } catch (err) {
+    if (err.status === 401 || err.status === 403) {
+      stopAutoRefresh();
+      clearConfigWithWarning();
+      markDisconnected({ clearWriteAccess: true });
+      showToast("认证失败，请检查 Token", "error");
+      renderConnectForm({ apiUrl: profile.apiUrl, apiToken: profile.apiToken, remember: profile.remember });
+    } else {
+      showToast("连接失败: " + err.message, "error");
+      stopAutoRefresh();
+      // The selected profile is already active. Restore an actionable
+      // connection form instead of leaving the dashboard on a skeleton.
+      renderConnectForm({ apiUrl: profile.apiUrl, apiToken: profile.apiToken, remember: profile.remember });
+    }
+  }
+}
+
 function profileRowHtml(profile, activeId) {
   const active = profile.id === activeId;
   return `
@@ -1354,44 +1697,6 @@ function openSettingsModal(selectedProfileId = null) {
   applyLocale();
   const overlay = document.getElementById("settingsModal");
   requestAnimationFrame(() => overlay.classList.add("open"));
-
-  const reconnectProfile = async profile => {
-    // Stop the previous profile's polling/request before issuing requests with
-    // the newly selected profile, so a late response cannot overwrite it.
-    disposeAdvancedHistoryChart();
-    stopAutoRefresh();
-    closeModal(overlay);
-    showToast("正在连接 " + profile.name + "...", "info");
-    renderSkeleton(els.dashboard, 6);
-    resetStatusTracker(statusTracker);
-    try {
-      const summaryPromise = request("/1/summary");
-      const probePromise = probeWriteAccess();
-      const data = await summaryPromise;
-      renderDashboard(data);
-      applyProbeResult(await probePromise, true);
-      setRibbonConnectState("connected");
-      syncModePickerAltRow();
-      startAutoRefresh();
-      showToast("已切换到 " + profile.name, "success");
-    } catch (err) {
-      if (err.status === 401 || err.status === 403) {
-        // The previous profile's timer may still be active while switching.
-        // Stop it before clearing credentials to avoid repeated config errors.
-        stopAutoRefresh();
-        clearConfigWithWarning();
-        markDisconnected({ clearWriteAccess: true });
-        showToast("认证失败，请检查 Token", "error");
-        renderConnectForm({ apiUrl: profile.apiUrl, apiToken: profile.apiToken, remember: profile.remember });
-      } else {
-        showToast("连接失败: " + err.message, "error");
-        stopAutoRefresh();
-        // The selected profile is already active. Restore an actionable
-        // connection form instead of leaving the dashboard on a skeleton.
-        renderConnectForm({ apiUrl: profile.apiUrl, apiToken: profile.apiToken, remember: profile.remember });
-      }
-    }
-  };
 
   overlay.querySelector(".modal-close").addEventListener("click", () => closeModal(overlay));
   document.getElementById("cancelSettings").addEventListener("click", () => closeModal(overlay));
@@ -1642,7 +1947,7 @@ function openSettingsModal(selectedProfileId = null) {
         ), "error");
         return;
       }
-      await reconnectProfile(profile);
+      await reconnectProfile(profile, overlay);
     });
   });
 
@@ -1868,7 +2173,7 @@ function openSettingsModal(selectedProfileId = null) {
         showToast("Proxy 配置已保存，但背景设置保存失败；请检查浏览器 localStorage 空间或权限", "warning");
       }
       applyThemePreference(themePreference, { persist: true });
-      await reconnectProfile(profile);
+      await reconnectProfile(profile, overlay);
     } catch (err) {
       showToast("配置已保存，但切换连接失败: " + (err?.message || "未知错误"), "error");
     } finally {
@@ -2051,6 +2356,9 @@ async function init() {
   // panel is not actually talking to anything — paint it yellow so the
   // operator sees the not-connected state at a glance.
   setRibbonConnectState("disconnected");
+
+  loadChartState();
+  initializeHeaderControls();
 
   // Background tabs throttle timers, so refresh immediately when the user
   // returns. fetchAndRender() owns in-flight request deduplication. Keep the
