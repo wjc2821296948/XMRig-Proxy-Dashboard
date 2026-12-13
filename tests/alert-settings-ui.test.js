@@ -94,12 +94,9 @@ test("browser notification permission is requested only from the explicit settin
 
 test("enabling browser notifications rechecks permission before saving the opt-in", () => {
   const toggleStart = main.indexOf('browserAlertToggle.addEventListener("change"');
-  // Find the handler's closing }); then the subsequent updateBrowserAlertPermissionUI() call
-  const handlerEnd = main.indexOf("\n  });", toggleStart);
-  assert.notEqual(handlerEnd, -1, "handler closing not found");
-  const toggleEnd = main.indexOf("updateBrowserAlertPermissionUI();", handlerEnd);
-  assert.notEqual(toggleStart, -1, "handler start not found");
-  assert.notEqual(toggleEnd, -1, "handler end marker not found");
+  const toggleEnd = main.indexOf("\n  updateBrowserAlertPermissionUI();\n", toggleStart);
+  assert.notEqual(toggleStart, -1);
+  assert.notEqual(toggleEnd, -1);
   const handler = main.slice(toggleStart, toggleEnd);
   assert.match(handler, /enabled && getBrowserNotificationPermission\(\) !== "granted"/);
   assert.match(handler, /updateBrowserAlertPermissionUI\(\)/);
