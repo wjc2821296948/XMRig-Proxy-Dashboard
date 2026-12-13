@@ -25,15 +25,9 @@ export function recordMetricSample(data, timestamp = Date.now(), scope = "defaul
     return getMetricHistory();
   }
 
-  const rawHashrates = Array.isArray(data?.hashrate?.total) ? data.hashrate.total : [];
-  const hashrate = finiteNonNegative(rawHashrates[0]);
+  const rawHashrate = Array.isArray(data?.hashrate?.total) ? data.hashrate.total[0] : null;
+  const hashrate = finiteNonNegative(rawHashrate);
   if (hashrate === null) return getMetricHistory();
-  // Preserve every XMRig averaging window for the lightweight multi-series
-  // chart. Missing later windows use the same zero fallback as the dashboard;
-  // an invalid current (10-second) value still rejects the whole sample above.
-  const hashrates = Array.from({ length: 6 }, (_, index) =>
-    finiteNonNegative(rawHashrates[index]) ?? 0
-  );
 
   const last = samples[samples.length - 1];
   // An older response must not roll the chart backward.
@@ -48,7 +42,6 @@ export function recordMetricSample(data, timestamp = Date.now(), scope = "defaul
   const sample = {
     timestamp,
     hashrate,
-    hashrates,
     miners: finiteNonNegative(data?.miners?.now),
     workers: finiteNonNegative(data?.workers),
   };
@@ -66,10 +59,7 @@ export function recordMetricSample(data, timestamp = Date.now(), scope = "defaul
 }
 
 export function getMetricHistory() {
-  return samples.map(sample => ({
-    ...sample,
-    hashrates: [...sample.hashrates],
-  }));
+  return samples.map(sample => ({ ...sample }));
 }
 
 export function clearMetricHistory() {

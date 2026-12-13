@@ -3,9 +3,175 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
+import vm from "node:vm";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = path => readFileSync(join(root, path), "utf8");
+const mainSource = read("src/main.js");
+
+class FakeSelect {
+  constructor(values = []) {
+    this.options = values.map(value => ({ value, textContent: `${value}s`, dataset: {} }));
+    this.listeners = new Map();
+    this.disabled = false;
+    this.value = values[0] || "";
+  }
+
+  addEventListener(type, listener) {
+    const listeners = this.listeners.get(type) || [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  async dispatch(type) {
+    for (const listener of this.listeners.get(type) || []) {
+      await listener({ target: this });
+    }
+  }
+
+  replaceChildren(...options) {
+    this.options = options;
+    this.value = options.find(option => option.selected)?.value || options[0]?.value || "";
+  }
+
+  appendChild(option) {
+    this.options.push(option);
+    return option;
+  }
+
+  querySelectorAll(selector) {
+    assert.equal(selector, "option[data-custom]");
+    return this.options.filter(option => option.dataset.custom);
+  }
+
+  get value() {
+    return this._value;
+  }
+
+  set value(value) {
+    this._value = this.options.some(option => option.value === value) ? value : "";
+  }
+
+  remove() {}
+}
+
+function deferred() {
+  let resolvePromise;
+  const promise = new Promise(resolve => { resolvePromise = resolve; });
+  return { promise, resolve: resolvePromise };
+}
+
+function createHeaderHarness({ profiles = [], activeId = null, reconnect, saveProfile } = {}) {
+  const events = [];
+  const toasts = [];
+  const opened = [];
+  const proxySwitcher = new FakeSelect();
+  const refreshInterval = new FakeSelect(["5", "10", "30", "60", "120"]);
+  const document = {
+    createElement(tagName) {
+      assert.equal(tagName, "option");
+      return { value: "", textContent: "", dataset: {}, remove() {} };
+    },
+  };
+  const currentProfiles = profiles.map(profile => ({ ...profile }));
+  let currentActiveId = activeId;
+  const context = {
+    document,
+    els: { proxySwitcher, refreshInterval },
+    loadProfiles: () => currentProfiles.map(profile => ({ ...profile })),
+    loadActiveProfileId: () => currentActiveId,
+    getActiveProfile: () => currentProfiles.find(profile => profile.id === currentActiveId) || null,
+    setActiveProfile(id) {
+      events.push(`activate:${id}`);
+      const profile = currentProfiles.find(item => item.id === id);
+      if (!profile) return null;
+      currentActiveId = id;
+      return { ...profile };
+    },
+    saveProfile(profile) {
+      events.push(`save:${profile.refreshInterval}`);
+      if (saveProfile) return saveProfile(profile);
+      const index = currentProfiles.findIndex(item => item.id === profile.id);
+      if (index < 0) return null;
+      currentProfiles[index] = { ...profile };
+      return { ...profile };
+    },
+    reconnectProfile: reconnect || (async profile => { events.push(`reconnect:${profile.id}`); }),
+    openSettingsModal: id => { opened.push(id); },
+    showToast: (message, type) => { toasts.push({ message, type }); },
+    storageFailureMessage: message => message,
+    stopAutoRefresh: () => { events.push("stop"); },
+    startAutoRefresh: () => { events.push("start"); },
+  };
+  const start = mainSource.indexOf("function populateProxySwitcher() {");
+  const end = mainSource.indexOf("\n/* ==========================================================================", start);
+  assert.ok(start >= 0 && end > start, "Header controls must be extractable");
+  const { initializeHeaderControls } = vm.runInNewContext(
+    `${mainSource.slice(start, end)}\n({ initializeHeaderControls });`,
+    context,
+  );
+  initializeHeaderControls();
+  return {
+    proxySwitcher,
+    refreshInterval,
+    events,
+    toasts,
+    opened,
+    profiles: currentProfiles,
+    getActiveId: () => currentActiveId,
+  };
+}
+
+function loadReconnect({ request, events, toasts, forms, disconnects }) {
+  const start = mainSource.indexOf("async function reconnectProfile(profile, overlay = null) {");
+  const end = mainSource.indexOf("\nfunction profileRowHtml(", start);
+  assert.ok(start >= 0 && end > start, "shared reconnectProfile must be extractable");
+  const context = {
+    els: { dashboard: {} },
+    statusTracker: {},
+    request,
+    probeWriteAccess: async () => { events.push("probe"); return "restricted"; },
+    disposeAdvancedHistoryChart: () => { events.push("dispose"); },
+    stopAutoRefresh: () => { events.push("stop"); },
+    closeModal: () => { events.push("close"); },
+    syncHeaderControls: () => { events.push("sync-header"); },
+    showToast: (message, type) => { toasts.push({ message, type }); },
+    renderSkeleton: () => { events.push("skeleton"); },
+    resetStatusTracker: () => { events.push("reset-status"); },
+    renderDashboard: data => { events.push(`render:${data.worker_id}`); },
+    applyProbeResult: () => { events.push("probe-result"); },
+    setRibbonConnectState: state => { events.push(`ribbon:${state}`); },
+    syncModePickerAltRow: () => { events.push("sync-mode"); },
+    startAutoRefresh: () => { events.push("start"); },
+    clearConfigWithWarning: () => { events.push("clear-config"); },
+    markDisconnected: options => { disconnects.push({ clearWriteAccess: options.clearWriteAccess }); },
+    renderConnectForm: prefill => { forms.push({ ...prefill }); },
+  };
+  return vm.runInNewContext(`(${mainSource.slice(start, end)})`, context);
+}
+
+function createReconnectHarness(error = null) {
+  const events = [];
+  const toasts = [];
+  const forms = [];
+  const disconnects = [];
+  const request = async () => {
+    events.push("request");
+    if (error) throw error;
+    return { worker_id: "new-proxy" };
+  };
+  const reconnectProfile = loadReconnect({ request, events, toasts, forms, disconnects });
+  return { reconnectProfile, events, toasts, forms, disconnects };
+}
+
+const profileA = {
+  id: "a", name: "Proxy A", apiUrl: "https://a.example", apiToken: "token-a",
+  remember: true, refreshInterval: 10,
+};
+const profileB = {
+  id: "b", name: "Proxy B", apiUrl: "https://b.example", apiToken: "token-b",
+  remember: false, refreshInterval: 30,
+};
 
 test("header exposes labelled Proxy and refresh-interval selectors", () => {
   const html = read("index.html");
@@ -18,30 +184,129 @@ test("header exposes labelled Proxy and refresh-interval selectors", () => {
   }
 });
 
-test("Proxy dropdown uses saved profiles and the shared reconnect flow", () => {
-  const main = read("src/main.js");
+test("Header change event activates exactly one profile and syncs controls after reconnect", async () => {
+  const pending = deferred();
+  const reconnectCalls = [];
+  const harness = createHeaderHarness({
+    profiles: [profileA, profileB],
+    activeId: "a",
+    reconnect: async profile => {
+      reconnectCalls.push(profile.id);
+      await pending.promise;
+    },
+  });
 
-  assert.match(main, /function populateProxySwitcher\(\)/);
-  assert.match(main, /loadProfiles\(\)/);
-  assert.match(main, /loadActiveProfileId\(\)/);
-  assert.match(main, /option\.textContent = profile\.name/);
-  assert.match(main, /option\.dataset\.userContent = "true"/);
-  assert.match(main, /setActiveProfile\(requestedId\)/);
-  assert.match(main, /await reconnectProfile\(profile\)/);
-  assert.match(main, /openSettingsModal\("__new__"\)/);
-  assert.match(main, /storageFailureMessage\(/);
+  assert.equal(harness.proxySwitcher.value, "a");
+  assert.equal(harness.refreshInterval.value, "10");
+  assert.deepEqual(harness.proxySwitcher.options.map(option => option.textContent), ["Proxy A", "Proxy B", "+ 新建 Proxy"]);
+
+  harness.proxySwitcher.value = "b";
+  const switching = harness.proxySwitcher.dispatch("change");
+  assert.equal(harness.getActiveId(), "b");
+  assert.equal(harness.proxySwitcher.disabled, true);
+  assert.deepEqual(reconnectCalls, ["b"]);
+
+  harness.proxySwitcher.value = "a";
+  await harness.proxySwitcher.dispatch("change");
+  assert.deepEqual(reconnectCalls, ["b"], "a concurrent change must not start another reconnect");
+
+  pending.resolve();
+  await switching;
+  assert.equal(harness.proxySwitcher.disabled, false);
+  assert.equal(harness.proxySwitcher.value, "b");
+  assert.equal(harness.refreshInterval.value, "30");
 });
 
-test("refresh selector persists a valid interval and restarts polling", () => {
-  const main = read("src/main.js");
+test("Header new-Proxy entry restores selection and opens the real settings flow", async () => {
+  const harness = createHeaderHarness({ profiles: [profileA], activeId: "a" });
+  harness.proxySwitcher.value = "__new__";
+  await harness.proxySwitcher.dispatch("change");
 
-  assert.match(main, /function syncRefreshIntervalSelector\(\)/);
-  assert.match(main, /getActiveProfile\(\)/);
-  assert.match(main, /Number\.isInteger\(refreshInterval\)/);
-  assert.match(main, /refreshInterval < 1 \|\| refreshInterval > 120/);
-  assert.match(main, /saveProfile\(\{ \.\.\.activeProfile, refreshInterval \}\)/);
-  assert.match(main, /if \(!savedProfile\)/);
-  assert.match(main, /stopAutoRefresh\(\);\s*startAutoRefresh\(\);/);
+  assert.deepEqual(harness.opened, ["__new__"]);
+  assert.equal(harness.proxySwitcher.value, "a");
+  assert.equal(harness.events.includes("reconnect:a"), false);
+});
+
+test("Header refresh selector persists changes and restarts polling only after saving", async () => {
+  const harness = createHeaderHarness({ profiles: [profileA], activeId: "a" });
+  harness.refreshInterval.value = "60";
+  await harness.refreshInterval.dispatch("change");
+
+  assert.deepEqual(harness.events, ["save:60", "stop", "start"]);
+  assert.equal(harness.profiles[0].refreshInterval, 60);
+  assert.equal(harness.toasts.at(-1).message, "刷新间隔已更新为 60 秒");
+});
+
+test("Header refresh selector restores saved state when persistence fails", async () => {
+  const harness = createHeaderHarness({
+    profiles: [profileA],
+    activeId: "a",
+    saveProfile: () => null,
+  });
+  harness.refreshInterval.value = "60";
+  await harness.refreshInterval.dispatch("change");
+
+  assert.deepEqual(harness.events, ["save:60"]);
+  assert.equal(harness.refreshInterval.value, "10");
+  assert.equal(harness.profiles[0].refreshInterval, 10);
+  assert.equal(harness.toasts.at(-1).type, "error");
+});
+
+test("Header refresh selector represents a custom saved interval", () => {
+  const harness = createHeaderHarness({
+    profiles: [{ ...profileA, refreshInterval: 17 }],
+    activeId: "a",
+  });
+  assert.equal(harness.refreshInterval.value, "17");
+  assert.equal(harness.refreshInterval.options.at(-1).dataset.custom, "true");
+});
+
+test("reconnect stops old polling before requests and reports network failure state", async () => {
+  const harness = createReconnectHarness(new Error("network offline"));
+  await harness.reconnectProfile(profileB, {});
+
+  const firstStop = harness.events.indexOf("stop");
+  const request = harness.events.indexOf("request");
+  assert.ok(firstStop >= 0 && firstStop < request, "polling must stop before new credentials are used");
+  assert.equal(harness.events.filter(event => event === "stop").length, 2);
+  assert.equal(harness.events.includes("start"), false);
+  assert.deepEqual(harness.disconnects, [{ clearWriteAccess: false }]);
+  assert.equal(harness.events.includes("clear-config"), false);
+  assert.deepEqual(harness.forms, [{
+    apiUrl: profileB.apiUrl,
+    apiToken: profileB.apiToken,
+    remember: profileB.remember,
+  }]);
+  const failure = harness.toasts.at(-1);
+  assert.equal(failure.type, "error");
+  assert.match(failure.message, /Proxy B/);
+  assert.match(failure.message, /network offline/);
+  assert.match(failure.message, /请检查配置后重试/);
+});
+
+test("reconnect authentication failure clears credentials after stopping polling", async () => {
+  const error = Object.assign(new Error("unauthorized"), { status: 401 });
+  const harness = createReconnectHarness(error);
+  await harness.reconnectProfile(profileB);
+
+  assert.equal(harness.events.filter(event => event === "stop").length, 2);
+  assert.ok(harness.events.lastIndexOf("stop") < harness.events.indexOf("clear-config"));
+  assert.deepEqual(harness.disconnects, [{ clearWriteAccess: true }]);
+  assert.equal(harness.events.includes("start"), false);
+  assert.equal(harness.forms.length, 1);
+  assert.match(harness.toasts.at(-1).message, /Proxy B.*认证失败/);
+});
+
+test("successful reconnect closes an optional overlay and restarts polling", async () => {
+  const harness = createReconnectHarness();
+  await harness.reconnectProfile(profileB, {});
+
+  assert.ok(harness.events.indexOf("stop") < harness.events.indexOf("close"));
+  assert.ok(harness.events.indexOf("close") < harness.events.indexOf("request"));
+  assert.equal(harness.events.at(-1), "start");
+  assert.equal(harness.forms.length, 0);
+  assert.equal(harness.disconnects.length, 0);
+  assert.equal(harness.toasts.at(-1).message, "已切换到 Proxy B");
 });
 
 test("compact header selectors have responsive focusable styling", () => {
