@@ -53,6 +53,10 @@ class FakeSelect {
   }
 
   remove() {}
+
+  get selectedIndex() {
+    return this.options.findIndex(option => option.value === this.value);
+  }
 }
 
 function deferred() {
@@ -61,10 +65,13 @@ function deferred() {
   return { promise, resolve: resolvePromise };
 }
 
-function createHeaderHarness({ profiles = [], activeId = null, reconnect, saveProfile } = {}) {
+function createHeaderHarness({
+  profiles = [], activeId = null, reconnect, saveProfile, polling = true, liveConfig = null,
+} = {}) {
   const events = [];
   const toasts = [];
   const opened = [];
+  const saveCalls = [];
   const proxySwitcher = new FakeSelect();
   const refreshInterval = new FakeSelect(["5", "10", "30", "60", "120"]);
   const document = {
@@ -75,8 +82,12 @@ function createHeaderHarness({ profiles = [], activeId = null, reconnect, savePr
   };
   const currentProfiles = profiles.map(profile => ({ ...profile }));
   let currentActiveId = activeId;
+  let currentLiveConfig = liveConfig
+    ? { ...liveConfig }
+    : { ...(currentProfiles.find(profile => profile.id === activeId) || {}) };
   const context = {
     document,
+    cleanupAutoRefresh: polling ? {} : null,
     els: { proxySwitcher, refreshInterval },
     loadProfiles: () => currentProfiles.map(profile => ({ ...profile })),
     loadActiveProfileId: () => currentActiveId,
@@ -88,12 +99,17 @@ function createHeaderHarness({ profiles = [], activeId = null, reconnect, savePr
       currentActiveId = id;
       return { ...profile };
     },
-    saveProfile(profile) {
+    saveProfile(profile, options) {
       events.push(`save:${profile.refreshInterval}`);
-      if (saveProfile) return saveProfile(profile);
+      saveCalls.push({ profile: { ...profile }, options });
+      if (saveProfile) return saveProfile(profile, options);
       const index = currentProfiles.findIndex(item => item.id === profile.id);
       if (index < 0) return null;
       currentProfiles[index] = { ...profile };
+      if (options?.activate !== false) currentLiveConfig = { ...profile };
+      else if (options?.updateLiveRefreshInterval) {
+        currentLiveConfig = { ...currentLiveConfig, refreshInterval: profile.refreshInterval };
+      }
       return { ...profile };
     },
     reconnectProfile: reconnect || (async profile => { events.push(`reconnect:${profile.id}`); }),
@@ -117,8 +133,10 @@ function createHeaderHarness({ profiles = [], activeId = null, reconnect, savePr
     events,
     toasts,
     opened,
+    saveCalls,
     profiles: currentProfiles,
     getActiveId: () => currentActiveId,
+    getLiveConfig: () => ({ ...currentLiveConfig }),
   };
 }
 
@@ -227,6 +245,25 @@ test("Header new-Proxy entry restores selection and opens the real settings flow
   assert.equal(harness.events.includes("reconnect:a"), false);
 });
 
+test("Header switcher remains unselected and usable without an active profile", async () => {
+  const saved = createHeaderHarness({ profiles: [profileA], activeId: null });
+  assert.equal(saved.proxySwitcher.value, "");
+  assert.equal(saved.proxySwitcher.selectedIndex, -1);
+
+  saved.proxySwitcher.value = "a";
+  await saved.proxySwitcher.dispatch("change");
+  assert.equal(saved.getActiveId(), "a");
+  assert.equal(saved.events.filter(event => event === "reconnect:a").length, 1);
+
+  const empty = createHeaderHarness({ profiles: [], activeId: null });
+  assert.equal(empty.proxySwitcher.value, "");
+  assert.equal(empty.proxySwitcher.selectedIndex, -1);
+  empty.proxySwitcher.value = "__new__";
+  await empty.proxySwitcher.dispatch("change");
+  assert.deepEqual(empty.opened, ["__new__"]);
+  assert.equal(empty.proxySwitcher.value, "");
+});
+
 test("Header refresh selector persists changes and restarts polling only after saving", async () => {
   const harness = createHeaderHarness({ profiles: [profileA], activeId: "a" });
   harness.refreshInterval.value = "60";
@@ -235,6 +272,47 @@ test("Header refresh selector persists changes and restarts polling only after s
   assert.deepEqual(harness.events, ["save:60", "stop", "start"]);
   assert.equal(harness.profiles[0].refreshInterval, 60);
   assert.equal(harness.toasts.at(-1).message, "刷新间隔已更新为 60 秒");
+});
+
+test("Header refresh selector never restarts polling after a reconnect failure", async () => {
+  const harness = createHeaderHarness({
+    profiles: [profileA],
+    activeId: "a",
+    polling: false,
+  });
+  harness.refreshInterval.value = "60";
+  await harness.refreshInterval.dispatch("change");
+
+  assert.deepEqual(harness.events, ["save:60", "stop"]);
+  assert.equal(harness.profiles[0].refreshInterval, 60);
+  assert.equal(harness.refreshInterval.value, "60");
+  assert.equal(harness.toasts.at(-1).message, "刷新间隔已更新为 60 秒");
+});
+
+test("Header refresh selector does not activate same-ID imported credentials", async () => {
+  const imported = {
+    ...profileA,
+    name: "Imported Proxy A",
+    apiUrl: "https://imported.example",
+    apiToken: "imported-token",
+  };
+  const harness = createHeaderHarness({
+    profiles: [imported],
+    activeId: "a",
+    liveConfig: profileA,
+  });
+  harness.refreshInterval.value = "60";
+  await harness.refreshInterval.dispatch("change");
+
+  assert.equal(harness.saveCalls.length, 1);
+  assert.equal(harness.saveCalls[0].options?.activate, false);
+  assert.equal(harness.saveCalls[0].options?.updateLiveRefreshInterval, true);
+  assert.equal(harness.getLiveConfig().apiUrl, profileA.apiUrl);
+  assert.equal(harness.getLiveConfig().apiToken, profileA.apiToken);
+  assert.equal(harness.getLiveConfig().refreshInterval, 60);
+  assert.equal(harness.profiles[0].apiUrl, imported.apiUrl);
+  assert.equal(harness.profiles[0].apiToken, imported.apiToken);
+  assert.equal(harness.profiles[0].refreshInterval, 60);
 });
 
 test("Header refresh selector restores saved state when persistence fails", async () => {

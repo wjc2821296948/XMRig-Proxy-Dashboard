@@ -657,7 +657,7 @@ function populateProxySwitcher() {
   options.push(newOption);
 
   select.replaceChildren(...options);
-  select.value = activeId || (profiles.length > 0 ? profiles[0].id : "__new__");
+  select.value = activeId || "";
 }
 
 /** Sync the refresh-interval selector with the active profile's saved value. */
@@ -738,7 +738,10 @@ function initializeHeaderControls() {
     }
     if (refreshInterval === activeProfile.refreshInterval) return;
 
-    const savedProfile = saveProfile({ ...activeProfile, refreshInterval });
+    const savedProfile = saveProfile(
+      { ...activeProfile, refreshInterval },
+      { activate: false, updateLiveRefreshInterval: true },
+    );
     if (!savedProfile) {
       syncRefreshIntervalSelector();
       showToast(storageFailureMessage(
@@ -748,8 +751,9 @@ function initializeHeaderControls() {
       return;
     }
 
+    const restartPolling = cleanupAutoRefresh !== null;
     stopAutoRefresh();
-    startAutoRefresh();
+    if (restartPolling) startAutoRefresh();
     syncRefreshIntervalSelector();
     showToast(`刷新间隔已更新为 ${refreshInterval} 秒`, "info");
   });

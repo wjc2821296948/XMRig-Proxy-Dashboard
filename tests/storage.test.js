@@ -1187,6 +1187,76 @@ test("profile import merges by ID and atomically rolls back a failed storage wri
 });
 
 
+test("profile interval saves preserve live credentials after a same-ID import", async () => {
+  globalThis.localStorage = new MemoryStorage();
+  globalThis.sessionStorage = new MemoryStorage();
+  const {
+    saveProfile, importProfiles, getActiveProfile, getConfig, loadConfig,
+  } = await import("../src/storage.js");
+  const live = {
+    id: "active-id", name: "Live", apiUrl: "https://live.example",
+    apiToken: "live-token", remember: true, refreshInterval: 10,
+  };
+  const imported = {
+    id: "active-id", name: "Imported", apiUrl: "https://imported.example",
+    apiToken: "imported-token", remember: true, refreshInterval: 20,
+  };
+  saveProfile(live);
+  importProfiles([imported]);
+  assert.equal(loadConfig().apiUrl, live.apiUrl);
+  assert.equal(getConfig().apiUrl, live.apiUrl);
+  assert.equal(getConfig().apiToken, live.apiToken);
+
+  const saved = saveProfile(
+    { ...getActiveProfile(), refreshInterval: 30 },
+    { activate: false },
+  );
+
+  assert.equal(saved.refreshInterval, 30);
+  assert.equal(getActiveProfile().apiUrl, imported.apiUrl);
+  assert.equal(getActiveProfile().apiToken, imported.apiToken);
+  assert.equal(getActiveProfile().refreshInterval, 30);
+  assert.equal(loadConfig().refreshInterval, live.refreshInterval);
+  assert.equal(getConfig().refreshInterval, live.refreshInterval);
+
+  const updated = saveProfile(
+    { ...getActiveProfile(), refreshInterval: 60 },
+    { activate: false, updateLiveRefreshInterval: true },
+  );
+
+  assert.equal(updated.refreshInterval, 60);
+  assert.equal(getActiveProfile().apiUrl, imported.apiUrl);
+  assert.equal(getActiveProfile().apiToken, imported.apiToken);
+  assert.equal(getActiveProfile().refreshInterval, 60);
+  for (const config of [loadConfig(), getConfig()]) {
+    assert.equal(config.apiUrl, live.apiUrl);
+    assert.equal(config.apiToken, live.apiToken);
+    assert.equal(config.refreshInterval, 60);
+  }
+
+  const persistent = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: key => persistent.getItem(key),
+    removeItem: key => persistent.removeItem(key),
+    setItem(key, value) {
+      if (key === "xmrig_proxy_config") throw new DOMException("quota exceeded", "QuotaExceededError");
+      persistent.setItem(key, value);
+    },
+    clear: () => persistent.clear(),
+  };
+  try {
+    assert.equal(saveProfile(
+      { ...getActiveProfile(), refreshInterval: 90 },
+      { activate: false, updateLiveRefreshInterval: true },
+    ), null);
+  } finally {
+    globalThis.localStorage = persistent;
+  }
+  assert.equal(getActiveProfile().refreshInterval, 60);
+  assert.equal(getConfig().apiUrl, live.apiUrl);
+  assert.equal(getConfig().refreshInterval, 60);
+});
+
 test("persistent-only profile imports work when sessionStorage is blocked", async () => {
   globalThis.localStorage = new MemoryStorage();
   globalThis.sessionStorage = new MemoryStorage();
