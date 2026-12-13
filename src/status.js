@@ -44,8 +44,8 @@ function asNumber(value, fallback = 0) {
   return Number.isFinite(number) ? number : fallback;
 }
 
-function status(cls, text, detail = "") {
-  return { cls, text, detail };
+function status(cls, text) {
+  return { cls, text };
 }
 
 export function createStatusTracker(options = {}) {
@@ -187,7 +187,7 @@ function getRecentAcceptanceRate(tracker) {
  * @param {object} data
  * @param {ReturnType<typeof createStatusTracker>} tracker
  * @param {number} nowMs
- * @returns {{cls:string,text:string,detail:string}}
+ * @returns {{cls:string,text:string}}
  */
 export function getStatusInfo(data, tracker, nowMs = Date.now()) {
   if (!tracker) {
