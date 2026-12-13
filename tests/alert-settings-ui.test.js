@@ -149,3 +149,25 @@ test("alert test preview and saving share validation of the current unsaved form
   assert.match(reader, /showToast\(result\.error\.message, "warning"\)/);
   assert.match(reader, /result\.error\.input\.focus\(\)/);
 });
+
+test("editing alert inputs clears preview output and invalidates an in-flight preview", () => {
+  const setupStart = main.indexOf('const alertPreview = document.getElementById("alertPreview")');
+  const clickStart = main.indexOf('testAlertSettingsButton.addEventListener("click"', setupStart);
+  assert.notEqual(setupStart, -1);
+  assert.notEqual(clickStart, -1);
+  const setup = main.slice(setupStart, clickStart);
+
+  for (const id of ["sAlertHashrate", "sAlertMiners", "sAlertRejected", "sAlertCooldown"]) {
+    assert.ok(setup.includes(`"${id}"`), `${id} must invalidate the preview`);
+  }
+  assert.match(setup, /let alertPreviewGeneration = 0;/);
+  assert.match(setup, /const invalidateAlertPreview = \(\) => \{/);
+  assert.match(setup, /alertPreviewGeneration \+= 1;/);
+  assert.match(setup, /alertPreview\.replaceChildren\(\);/);
+  assert.match(setup, /\.addEventListener\("input", invalidateAlertPreview\)/);
+
+  const clickEnd = main.indexOf("const browserAlertToggle =", clickStart);
+  const handler = main.slice(clickStart, clickEnd);
+  assert.match(handler, /const previewGeneration = alertPreviewGeneration;/);
+  assert.match(handler, /if \(previewGeneration !== alertPreviewGeneration\) return;/);
+});

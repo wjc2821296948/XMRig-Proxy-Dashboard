@@ -1729,11 +1729,21 @@ function openSettingsModal(selectedProfileId = null) {
 
   const testAlertSettingsButton = document.getElementById("testAlertSettings");
   const alertPreview = document.getElementById("alertPreview");
+  let alertPreviewGeneration = 0;
+  const invalidateAlertPreview = () => {
+    alertPreviewGeneration += 1;
+    alertPreview.replaceChildren();
+  };
+  for (const id of ["sAlertHashrate", "sAlertMiners", "sAlertRejected", "sAlertCooldown"]) {
+    document.getElementById(id).addEventListener("input", invalidateAlertPreview);
+  }
+
   testAlertSettingsButton.addEventListener("click", async () => {
     if (testAlertSettingsButton.disabled) return;
     const preferences = readCurrentAlertSettings();
     if (!preferences) return;
 
+    const previewGeneration = alertPreviewGeneration;
     testAlertSettingsButton.disabled = true;
     testAlertSettingsButton.setAttribute("aria-busy", "true");
 
@@ -1776,6 +1786,7 @@ function openSettingsModal(selectedProfileId = null) {
         addRow(`部分规则仍在冷却，最多剩余 ${minutes} 分钟。`, "muted", true);
       }
       addRow("仅预览，不会发送通知或修改告警状态。", "muted", true);
+      if (previewGeneration !== alertPreviewGeneration) return;
       alertPreview.replaceChildren(...rows);
     } catch (err) {
       showToast("获取数据失败: " + err.message, "error");
