@@ -733,6 +733,8 @@ async function handleConnect() {
   renderSkeleton(els.dashboard, 6);
   els.statusBadge.textContent = "连接中...";
   els.statusBadge.className = "status-badge status-warning";
+  // Do not keep the previous status rationale on the transitional badge.
+  els.statusBadge.title = "";
 
   try {
     // Kick off the write-access probe in parallel with the first /1/summary

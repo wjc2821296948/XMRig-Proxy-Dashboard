@@ -207,7 +207,10 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
   // Restart state is tied to Proxy process lifetime, not to a hypothetical
   // timestamp field that does not exist in the miners object.
   if (nowMs < tracker.restartUntil) {
-    return status("status-restarting", "重启中", "检测到 Proxy 进程重启（uptime 回退），正在等待矿工重新连接");
+    const restartDetail = minerCount === 0
+      ? "检测到 Proxy 进程重启（uptime 回退），正在等待矿工重新连接"
+      : `检测到 Proxy 进程重启（uptime 回退）；当前矿工数 ${minerCount}，重启提示剩余 ${Math.ceil((tracker.restartUntil - nowMs) / 1000)} 秒`;
+    return status("status-restarting", "重启中", restartDetail);
   }
 
   recordSample(tracker, data, nowMs);
@@ -313,9 +316,12 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
 
   const accepted = asNumber(data.results?.accepted);
   const rejected = asNumber(data.results?.rejected);
-  const totalShares = accepted + rejected || 1;
-  const acceptance = ((accepted / totalShares) * 100).toFixed(2);
-  const online = status("status-online", "在线", `当前矿工数 ${minerCount}，接受率 ${acceptance}%`);
+  const totalShares = accepted + rejected;
+  // No submitted shares yet means the acceptance rate is unknown, not 0%.
+  const shareDetail = totalShares > 0
+    ? `接受率 ${((accepted / totalShares) * 100).toFixed(2)}%`
+    : "暂无份额统计";
+  const online = status("status-online", "在线", `当前矿工数 ${minerCount}，${shareDetail}`);
   tracker.lastStableStatus = online;
   tracker.recoveryCount = tracker.cfg.recoverySamples;
   return online;

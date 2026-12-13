@@ -30,7 +30,7 @@ test("recent peak replaces the sticky lifetime max", () => {
   const tracker = createStatusTracker();
   assert.deepEqual(
     getStatusInfo(sample({ now: 100, max: 100, uptime: 100 }), tracker, 0),
-    { cls: "status-online", text: "在线", detail: "当前矿工数 100，接受率 0.00%" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 100，暂无份额统计" },
   );
   assert.deepEqual(
     getStatusInfo(sample({ now: 20, max: 100, uptime: 200 }), tracker, 10_000),
@@ -39,7 +39,7 @@ test("recent peak replaces the sticky lifetime max", () => {
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 20, max: 100, uptime: 1_200 }), tracker, 16 * 60 * 1000),
-    { cls: "status-online", text: "在线", detail: "当前矿工数 20，接受率 0.00%" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 20，暂无份额统计" },
   );
 });
 
@@ -73,13 +73,28 @@ test("restart is detected from uptime reset", () => {
   );
 });
 
+test("restart detail reflects miners that reconnect during the grace period", () => {
+  const tracker = createStatusTracker();
+  getStatusInfo(sample({ now: 10, max: 10, uptime: 100 }), tracker, 0);
+  getStatusInfo(sample({ now: 0, max: 10, uptime: 1 }), tracker, 10_000);
+
+  assert.deepEqual(
+    getStatusInfo(sample({ now: 5, max: 10, uptime: 11 }), tracker, 20_000),
+    {
+      cls: "status-restarting",
+      text: "重启中",
+      detail: "检测到 Proxy 进程重启（uptime 回退）；当前矿工数 5，重启提示剩余 20 秒",
+    },
+  );
+});
+
 test("restart is not shown when a long polling interval observes recovered miners", () => {
   const tracker = createStatusTracker();
   getStatusInfo(sample({ now: 10, max: 10, uptime: 100 }), tracker, 0);
 
-  assert.notDeepEqual(
+  assert.deepEqual(
     getStatusInfo(sample({ now: 10, max: 10, uptime: 1 }), tracker, 120_000),
-    { cls: "status-restarting", text: "重启中" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，暂无份额统计" },
   );
 });
 
@@ -158,7 +173,7 @@ test("recovery from offline requires two positive samples", () => {
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 5, max: 10, uptime: 160 }), tracker, 60_000),
-    { cls: "status-online", text: "在线", detail: "当前矿工数 5，接受率 0.00%" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 5，暂无份额统计" },
   );
 });
 
@@ -188,7 +203,7 @@ test("rolling peak expires after the configured peak window", () => {
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 20, max: 100, uptime: 1_010 }), tracker, 16 * 60 * 1000),
-    { cls: "status-online", text: "在线", detail: "当前矿工数 20，接受率 0.00%" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 20，暂无份额统计" },
   );
 });
 
@@ -220,4 +235,59 @@ test("missing miner data is treated as offline without mutating tracker state", 
   );
   assert.equal(tracker.samples.length, 0);
   assert.equal(tracker.previousUptime, null);
+});
+
+test("online detail reports an unknown acceptance rate before any shares", () => {
+  const tracker = createStatusTracker();
+
+  assert.deepEqual(
+    getStatusInfo(sample({ now: 10, max: 10, uptime: 100 }), tracker, 0),
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，暂无份额统计" },
+  );
+
+  assert.deepEqual(
+    getStatusInfo(
+      sample({ now: 10, max: 10, uptime: 110, accepted: 95, rejected: 5 }),
+      tracker,
+      10_000,
+    ),
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，接受率 95.00%" },
+  );
+});
+
+test("warning detail lists both the miner drop and the rejection spike", () => {
+  const tracker = createStatusTracker();
+
+  getStatusInfo(
+    sample({ now: 100, max: 100, uptime: 100, accepted: 100, rejected: 0 }),
+    tracker,
+    0,
+  );
+
+  assert.deepEqual(
+    getStatusInfo(
+      sample({ now: 20, max: 100, uptime: 110, accepted: 100, rejected: 100 }),
+      tracker,
+      10_000,
+    ),
+    {
+      cls: "status-warning",
+      text: "预警",
+      detail: "当前矿工数 20，近期峰值 100，低于 50% 阈值；拒绝率 100.0% > 阈值 50.0%",
+    },
+  );
+});
+
+test("status results always expose a non-empty detail tooltip", () => {
+  const tracker = createStatusTracker();
+  const seen = [
+    getStatusInfo(undefined, tracker, 0),
+    getStatusInfo(sample({ now: 0, max: 0, uptime: 10 }), tracker, 0),
+    getStatusInfo(sample({ now: 10, max: 10, uptime: 100 }), tracker, 10_000),
+  ];
+
+  for (const info of seen) {
+    assert.equal(typeof info.detail, "string");
+    assert.ok(info.detail.length > 0, `${info.cls} must explain the badge`);
+  }
 });

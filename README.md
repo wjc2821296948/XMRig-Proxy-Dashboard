@@ -317,7 +317,7 @@ Dashboard 同时维护两套并行的状态指示，请勿混淆：
 | 元素 | 含义 | 控制函数 |
 |------|------|----------|
 | Header Ribbon（圆点 + 「只读视图」） | **登录态**：有没有成功连到 proxy | `setRibbonConnectState("connected" \| "disconnected")` |
-| 状态徽章（圆点 + 「等待中/重启中/离线/预警/在线」） | **业务态**：矿工连接与近期 share 健康度 | `getStatusInfo(data, tracker)` |
+| 状态徽章（语义图标 + 「等待中/重启中/离线/预警/在线」，悬停查看判定依据） | **业务态**：矿工连接与近期 share 健康度 | `getStatusInfo(data, tracker)` |
 
 Ribbon 绿色 = 上次 `/1/summary` 拿到 2xx；Ribbon 黄色 = 未登录 / 401 / 断开。
 徽章颜色仅在成功获取 `/1/summary` 之后才有意义——若 Ribbon 处于黄色，徽章文字不会更新。
