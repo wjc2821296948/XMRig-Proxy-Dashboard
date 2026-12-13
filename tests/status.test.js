@@ -151,7 +151,7 @@ test("small share counts do not create a health warning", () => {
       tracker,
       10_000,
     ),
-    { cls: "status-online", text: "在线", detail: "当前矿工数 10，接受率 50.00%" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，累计接受率 50.00%" },
   );
 });
 
@@ -222,7 +222,7 @@ test("counter resets do not create a false health warning", () => {
       tracker,
       10_000,
     ),
-    { cls: "status-online", text: "在线", detail: "当前矿工数 10，接受率 100.00%" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，累计接受率 100.00%" },
   );
 });
 
@@ -251,7 +251,27 @@ test("online detail reports an unknown acceptance rate before any shares", () =>
       tracker,
       10_000,
     ),
-    { cls: "status-online", text: "在线", detail: "当前矿工数 10，接受率 95.00%" },
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，累计接受率 95.00%" },
+  );
+});
+
+test("online detail labels cumulative acceptance separately from recent health", () => {
+  const tracker = createStatusTracker();
+  getStatusInfo(
+    sample({ now: 10, max: 10, uptime: 100, accepted: 0, rejected: 100 }),
+    tracker,
+    0,
+  );
+
+  // The latest delta is fully accepted, while the lifetime counters are 50%.
+  // Keep the tooltip explicit about which value it displays.
+  assert.deepEqual(
+    getStatusInfo(
+      sample({ now: 10, max: 10, uptime: 110, accepted: 100, rejected: 100 }),
+      tracker,
+      10_000,
+    ),
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，累计接受率 50.00%" },
   );
 });
 

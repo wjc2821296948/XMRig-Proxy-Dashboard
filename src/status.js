@@ -319,7 +319,7 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
   const totalShares = accepted + rejected;
   // No submitted shares yet means the acceptance rate is unknown, not 0%.
   const shareDetail = totalShares > 0
-    ? `接受率 ${((accepted / totalShares) * 100).toFixed(2)}%`
+    ? `累计接受率 ${((accepted / totalShares) * 100).toFixed(2)}%`
     : "暂无份额统计";
   const online = status("status-online", "在线", `当前矿工数 ${minerCount}，${shareDetail}`);
   tracker.lastStableStatus = online;
