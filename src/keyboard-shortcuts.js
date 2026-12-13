@@ -1,4 +1,4 @@
-/** Keyboard shortcut for the dashboard's existing manual refresh action. */
+/** Keyboard shortcuts for the dashboard's existing controls and views. */
 const isEditableTarget = target => {
   if (!(target instanceof Element)) return false;
   return Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]'));
@@ -9,30 +9,34 @@ const isEditableTarget = target => {
  *
  * @param {Object} actions - Callback object with the following optional methods:
  *   - showHelp()           → triggered by '?' or 'Shift+/'
- *   - refresh()            → triggered by 'R'
- *   - closeModals()        → triggered by 'Esc'
+ *   - closeModals()        → triggered by unmodified 'Esc'
  *   - openSettings()       → triggered by 'Ctrl/Cmd+,'
  *   - toggleTheme()        → triggered by 'T'
  *   - highlightChartSeries(index) → triggered by '1'-'6' (0-indexed)
+ *
+ * 'R' deliberately activates the existing manual refresh button so its
+ * connection, view-mode, busy-state, and polling lifecycle guards stay intact.
+ *
  * @returns {Function} cleanup function that removes the event listener
  */
 export function registerKeyboardShortcuts(actions = {}) {
   const {
     showHelp,
-    refresh,
     closeModals,
     openSettings,
     toggleTheme,
     highlightChartSeries,
   } = actions;
+  const documentRef = document;
 
   const handler = event => {
-    // Skip if default was prevented, key is repeating, or we're in an editable field
+    // Never replace text editing, key auto-repeat, or another handler's event.
     if (event.defaultPrevented || event.repeat || isEditableTarget(event.target)) return;
 
     const key = event.key;
     const ctrlOrMeta = event.ctrlKey || event.metaKey;
     const shift = event.shiftKey;
+    const unmodified = !ctrlOrMeta && !shift && !event.altKey;
 
     // '?' or 'Shift+/' → show help
     if ((key === "?" || (key === "/" && shift)) && !ctrlOrMeta && !event.altKey) {
@@ -41,14 +45,18 @@ export function registerKeyboardShortcuts(actions = {}) {
       return;
     }
 
-    // 'R' → manual refresh
-    if (key.toLowerCase() === "r" && !ctrlOrMeta && !shift && !event.altKey) {
-      if (refresh) refresh();
+    // 'R' → the dashboard's existing manual refresh control
+    if (key.toLowerCase() === "r" && unmodified) {
+      const refreshButton = documentRef.getElementById("refreshDashboardButton");
+      if (!refreshButton || refreshButton.disabled) return;
+      event.preventDefault();
+      refreshButton.click();
       return;
     }
 
-    // 'Esc' → close modals/pickers
-    if (key === "Escape") {
+    // Unmodified 'Esc' → close modals/pickers; modified combinations belong to
+    // the browser or operating system and must remain untouched.
+    if (key === "Escape" && unmodified) {
       if (closeModals) closeModals();
       return;
     }
@@ -61,27 +69,18 @@ export function registerKeyboardShortcuts(actions = {}) {
     }
 
     // 'T' → toggle theme
-    if (key.toLowerCase() === "t" && !ctrlOrMeta && !shift && !event.altKey) {
+    if (key.toLowerCase() === "t" && unmodified) {
       if (toggleTheme) toggleTheme();
       return;
     }
 
-    // '1'-'6' → highlight chart series (0-indexed internally)
-    if (key >= "1" && key <= "6" && !ctrlOrMeta && !shift && !event.altKey) {
-      const index = parseInt(key, 10) - 1;
+    // '1'-'6' → highlight chart points (0-indexed internally)
+    if (key >= "1" && key <= "6" && unmodified) {
+      const index = Number.parseInt(key, 10) - 1;
       if (highlightChartSeries) highlightChartSeries(index);
-      return;
     }
   };
 
-  document.addEventListener("keydown", handler);
-  return () => document.removeEventListener("keydown", handler);
-}
-
-/** Backward-compatible: register the legacy 'R' refresh shortcut only. */
-export function registerManualRefresh(opts = {}) {
-  const { documentRef = document, container, hasConfig, shouldRefresh, refresh, notify, onRefreshStart, onRefreshEnd } = opts;
-  // This is kept for backward compatibility but the new registerKeyboardShortcuts
-  // handles the 'R' key globally. The manual refresh button UI is handled elsewhere.
-  return () => {};
+  documentRef.addEventListener("keydown", handler);
+  return () => documentRef.removeEventListener("keydown", handler);
 }

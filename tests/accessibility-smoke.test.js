@@ -55,7 +55,7 @@ test("connection flow exposes labeled controls and keyboard submission", () => {
   const main = read("src/main.js");
   const connect = extractTemplateLiteral(
     main,
-    'const { apiUrl = "", apiToken = "", remember = true } = prefill;\n  els.dashboard.innerHTML =',
+    'const { apiUrl = "", apiToken = "", remember = true } = prefill;\r\n  els.dashboard.innerHTML =',
   );
 
   assert.match(connect, /role="dialog" aria-labelledby="connect-title"/);
@@ -80,6 +80,20 @@ test("settings dialog has a name, modal semantics, and labeled form controls", (
   assert.match(settings, /<button class="modal-close" aria-label="关闭"/);
   assert.match(main, /getElementById\("cancelSettings"\)\.addEventListener\("click"/);
   assert.match(main, /addEventListener\("keydown", escHandler\)/);
+});
+
+test("shortcut help has a real trigger and an independently extractable accessible dialog", () => {
+  const html = read("index.html");
+  const main = read("src/main.js");
+  const help = extractTemplateLiteral(main, "const shortcutsModalHtml =");
+
+  assert.match(html, /<button[^>]+id="shortcutsHelp"[^>]+aria-label="键盘快捷键"[^>]*>/);
+  assert.match(main, /shortcutsHelpBtn\.addEventListener\("click", showHelp\)/);
+  assert.match(help, /id="shortcutsHelpModal" role="dialog" aria-labelledby="shortcuts-help-title" aria-modal="true"/);
+  assert.match(help, /<h3[^>]+id="shortcuts-help-title"/);
+  assert.match(help, /<button class="modal-close" aria-label="关闭"/);
+  assert.match(help, /<td class="key">R<\/td>/);
+  assert.match(help, /<td class="key">1-6<\/td>/);
 });
 
 test("view-mode control is keyboard-focusable and handles keyboard activation", () => {
