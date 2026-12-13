@@ -298,9 +298,11 @@ test("main delegates saved-connection startup to the behavior-tested bootstrap m
   const source = read("src/main.js");
   const bootstrap = read("src/dashboard-bootstrap.js");
   const initStart = source.indexOf("async function init() {");
-  const initEnd = source.indexOf("\n}\n", initStart);
+  // Find the function's closing brace. The file uses CRLF line endings.
+  // Search for the pattern: }); followed by newline, }, newline
+  const initEnd = source.indexOf("});\r\n}\r\n", initStart);
   assert.ok(initStart >= 0 && initEnd > initStart, "main init function must exist");
-  const init = source.slice(initStart, initEnd);
+  const init = source.slice(initStart, initEnd + 4); // include the });
   const callStart = init.indexOf("await initializeDashboard({");
   const callEnd = init.indexOf("\n  });", callStart);
   assert.ok(callStart >= 0 && callEnd > callStart, "main init must call the startup orchestrator");
@@ -314,9 +316,17 @@ test("main delegates saved-connection startup to the behavior-tested bootstrap m
   assert.match(bootstrap, /try \{\s*await fetchAndRender\(\);[\s\S]*?catch \(error\) \{[\s\S]*?onFetchError\(error\);/);
   assert.match(bootstrap, /const connected = Boolean\(getConfig\(\)\);[\s\S]*?if \(connected\) startAutoRefresh\(\);/);
 
-  const reconnectStart = source.indexOf("const reconnectProfile = async profile =>");
-  const reconnectEnd = source.indexOf('overlay.querySelector(".modal-close")', reconnectStart);
-  const reconnectProfile = source.slice(reconnectStart, reconnectEnd);
+  // reconnectProfile is now a top-level async function
+  const reconnectStart = source.indexOf("async function reconnectProfile(profile, overlay = null) {\r\n");
+  // Find the function's closing brace (CRLF line endings)
+  const reconnectEnd = source.indexOf("\r\n}\r\n", reconnectStart);
+  assert.ok(reconnectStart >= 0 && reconnectEnd > reconnectStart, "reconnectProfile function must exist");
+  const reconnectProfile = source.slice(reconnectStart, reconnectEnd + 3); // include the }
+  assert.match(
+    reconnectProfile,
+    /stopAutoRefresh\(\);[\s\S]*?const summaryPromise = request\("\/1\/summary"\)/,
+    "profile-switch must stop old polling before making new request",
+  );
   assert.match(
     reconnectProfile,
     /if \(err\.status === 401 \|\| err\.status === 403\) \{[\s\S]*?stopAutoRefresh\(\);[\s\S]*?clearConfigWithWarning\(\);/,
@@ -378,7 +388,7 @@ test("hashrate chart preserves its aspect ratio on narrow and wide containers", 
 
 test("profile reconnect stops old polling before requesting the new profile", () => {
   const source = read("src/main.js");
-  const start = source.indexOf("const reconnectProfile = async profile =>");
+  const start = source.indexOf("async function reconnectProfile(profile, overlay = null) {");
   const requestAt = source.indexOf('const summaryPromise = request("/1/summary")', start);
   const stopAt = source.indexOf("stopAutoRefresh();", start);
   assert.ok(start >= 0 && stopAt > start && stopAt < requestAt);
@@ -531,73 +541,7 @@ test("initial connection form rejects control characters in access tokens", () =
   assert.match(handler, /Token 不能包含控制字符/);
 });
 
-
-test("uPlot chart assets are allowlisted and loaded only after an explicit opt-in", () => {
-  const main = read("src/main.js");
-  const chart = read("src/advanced-history-chart.js");
-  const vendorScript = read("vendor/uplot/uPlot.iife.min.js");
-  const vendorCss = read("vendor/uplot/uPlot.min.css");
-
-  assert.ok(PUBLIC_ASSET_PATHS.includes("src/advanced-history-chart.js"));
-  assert.ok(PUBLIC_ASSET_PATHS.includes("vendor/uplot/uPlot.iife.min.js"));
-  assert.ok(PUBLIC_ASSET_PATHS.includes("vendor/uplot/uPlot.min.css"));
-  assert.match(main, /advancedHistoryChartModulePromise \?\?= import\("\.\/advanced-history-chart\.js"\)/);
-  assert.match(main, /toggleAdvancedHistoryChart/);
-  assert.match(chart, /new URL\("\.\.\/vendor\/uplot\/uPlot\.iife\.min\.js", import\.meta\.url\)/);
-  assert.match(chart, /new URL\("\.\.\/vendor\/uplot\/uPlot\.min\.css", import\.meta\.url\)/);
-  assert.doesNotMatch(chart, /https?:\/\//);
-  assert.match(vendorScript, /uPlot/);
-  assert.match(vendorCss, /\.uplot/);
-  assert.match(read("vendor/uplot/LICENSE"), /The MIT License/);
-});
-
-
-
-test("interactive history chart waits for a measurable container width and supports cancellation", () => {
-  const main = read("src/main.js");
-  const chart = read("src/advanced-history-chart.js");
-
-  assert.match(main, /let advancedHistoryChartMountController = null/);
-  assert.match(main, /advancedHistoryChartMountController\?\.abort\(\)/);
-  assert.match(main, /mountController\.signal/);
-  assert.doesNotMatch(main, /button\.disabled = true/);
-  assert.doesNotMatch(main, /button\.disabled = false/);
-  assert.match(chart, /function waitForContainerWidth\(container, signal\)/);
-  assert.match(chart, /await waitForContainerWidth\(container, signal\)/);
-  assert.match(chart, /new window\.ResizeObserver\(checkWidth\)/);
-  assert.match(chart, /window\.requestAnimationFrame\(poll\)/);
-  assert.match(chart, /signal\?\.addEventListener\("abort", onAbort/);
-  assert.doesNotMatch(chart, /measuredWidth > 0 \? measuredWidth : 280/);
-});
-
-test("interactive history chart initializes after insertion and restores the cloned SVG fallback", () => {
-  const main = read("src/main.js");
-  const chart = read("src/advanced-history-chart.js");
-  const renderStart = main.indexOf("function renderDashboard(data, { stale = false, cachedAt = null } = {}) {");
-  const renderEnd = main.indexOf("\n}\n", renderStart);
-  assert.ok(renderStart >= 0);
-  assert.ok(renderEnd > renderStart);
-  const render = main.slice(renderStart, renderEnd);
-
-  assert.ok(render.indexOf("disposeAdvancedHistoryChart();") < render.indexOf("const html = `"));
-  assert.ok(render.indexOf("els.dashboard.innerHTML = html;") < render.indexOf("initSessionHistoryChart(historySamples);"));
-  assert.equal(render.includes("disposeAdvancedHistoryChart();\n    </div>"), false);
-  assert.match(main, /function restoreSessionHistoryFallback\(container, fallbackNodes\)/);
-  assert.match(main, /container\.replaceChildren\(\.\.\.fallbackNodes\.map\(node => node\.cloneNode\(true\)\)\)/);
-  assert.doesNotMatch(main, /container\.innerHTML\s*=\s*fallbackMarkup/);
-
-  assert.match(chart, /function waitForContainerWidth\(container, signal\)/);
-  assert.match(chart, /const chartWidth = await waitForContainerWidth\(container, signal\)/);
-  assert.match(chart, /if \(signal\?\.aborted\) throw createChartAbortError\(\)/);
-  assert.equal((chart.match(/await waitForContainerWidth\(container, signal\)/g) || []).length, 1);
-  assert.match(chart, /new window\.ResizeObserver\(checkWidth\)/);
-  assert.match(chart, /window\.requestAnimationFrame\(poll\)/);
-  assert.match(chart, /signal\?\.addEventListener\("abort", onAbort/);
-  assert.match(chart, /Number\.isFinite\(width\) && width > 0/);
-  assert.doesNotMatch(chart, /measuredWidth > 0 \? measuredWidth : 280/);
-  assert.doesNotMatch(chart, /getBoundingClientRect\(\)\.width \|\| 720/);
-});
-test("renderDashboard escapes unvalidated API-derived metric interpolations", () => {
+test("renderDashboard escapes unvalidated API-derived metric interpolations", () => {
   const main = read("src/main.js");
 
   // Numeric-by-contract fields returned by /1/summary must never be

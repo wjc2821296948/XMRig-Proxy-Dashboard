@@ -85,89 +85,9 @@ let latestSummaryData = null;
 let cleanupVisibilityRefresh = null;
 let cleanupManualRefresh = null;
 let connectPending = false;
-let advancedHistoryChartEnabled = false;
-let advancedHistoryChartModulePromise = null;
-let advancedHistoryChartCleanup = null;
-let advancedHistoryChartMountController = null;
-let advancedHistoryChartRenderId = 0;
 let alertTransitionState = {};
 let alertStateProfileId = null;
 const statusTracker = createStatusTracker();
-
-// Chart interaction state (persisted in sessionStorage).
-const CHART_SERIES_KEY = "chartSeriesVisibility";
-const CHART_TIME_RANGE_KEY = "chartTimeRange";
-let chartSeriesVisibility = [true, true, true, true, true, true]; // 10s, 1m, 15m, 1h, 12h, 24h
-let chartTimeRangeMs = 3600000; // default 1h
-const TIME_RANGE_OPTIONS = [
-  { value: 3600000, label: "1h" },
-  { value: 21600000, label: "6h" },
-  { value: 86400000, label: "24h" },
-  { value: 604800000, label: "7d" },
-];
-const SERIES_LABELS = ["10s", "1m", "15m", "1h", "12h", "24h"];
-
-
-function disposeAdvancedHistoryChart() {
-  advancedHistoryChartRenderId += 1;
-  advancedHistoryChartMountController?.abort();
-  advancedHistoryChartMountController = null;
-  if (advancedHistoryChartCleanup) {
-    try {
-      advancedHistoryChartCleanup();
-    } catch {
-      // Chart cleanup must never block login, logout, or dashboard rendering.
-    }
-    advancedHistoryChartCleanup = null;
-  }
-}
-
-/**
- * Load chart series visibility and time range from sessionStorage.
- * Called once during initialization.
- */
-function loadChartState() {
-  try {
-    const series = sessionStorage.getItem(CHART_SERIES_KEY);
-    if (series) {
-      const parsed = JSON.parse(series);
-      if (Array.isArray(parsed) && parsed.length === 6) {
-        chartSeriesVisibility = parsed.map(v => Boolean(v));
-      }
-    }
-    const timeRange = sessionStorage.getItem(CHART_TIME_RANGE_KEY);
-    if (timeRange) {
-      const parsed = parseInt(timeRange, 10);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        chartTimeRangeMs = parsed;
-      }
-    }
-  } catch {
-    // Ignore corrupted sessionStorage.
-  }
-}
-
-/** Save chart series visibility to sessionStorage. */
-function saveChartSeriesVisibility() {
-  try {
-    sessionStorage.setItem(CHART_SERIES_KEY, JSON.stringify(chartSeriesVisibility));
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-/** Save chart time range to sessionStorage. */
-function saveChartTimeRange() {
-  try {
-    sessionStorage.setItem(CHART_TIME_RANGE_KEY, String(chartTimeRangeMs));
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-function restoreSessionHistoryFallback(container, fallbackNodes) {
-  container.replaceChildren(...fallbackNodes.map(node => node.cloneNode(true)));
-}
 
 
 /** Return a localized validation reason for a Proxy API URL, or null when valid. */
@@ -714,9 +634,7 @@ function populateProxySwitcher() {
   options.push(newOption);
 
   select.replaceChildren(...options);
-  if (!activeId && profiles.length > 0) {
-    select.value = profiles[0].id;
-  }
+  select.value = activeId || (profiles.length > 0 ? profiles[0].id : "__new__");
 }
 
 /** Sync the refresh-interval selector with the active profile's saved value. */
@@ -818,7 +736,6 @@ function initializeHeaderControls() {
    Connection Form Rendering
    ========================================================================== */
 function renderConnectForm(prefill = {}) {
-  disposeAdvancedHistoryChart();
   latestSummaryData = null;
   clearMetricHistory();
   syncHeaderControls();
@@ -912,7 +829,6 @@ async function handleConnect() {
   syncHeaderControls();
 
   // Show loading skeleton
-  disposeAdvancedHistoryChart();
   renderSkeleton(els.dashboard, 6);
   els.statusBadge.textContent = "连接中...";
   els.statusBadge.className = "status-badge status-warning";
@@ -967,27 +883,11 @@ async function handleConnect() {
 
 /**
  * Render a small trend chart from the bounded session-local metric samples.
- * Each of the six hashrate windows (10s, 1m, 15m, 1h, 12h, 24h) is drawn
- * as an independent line using the per-sample `hashrates` array. Only the
- * series whose checkbox is checked are shown, and the time-range filter
- * keeps the view within the selected window.
+ * Draws the 10-second hashrate window as a single line series.
  */
-function renderSessionHashrateTrend(
-  samples,
-  visibleSeries = [true, true, true, true, true, true],
-  timeRangeMs = 3600000
-) {
+function renderSessionHashrateTrend(samples) {
   if (!Array.isArray(samples) || samples.length === 0) {
     return '<p class="history-empty">等待有效的算力采样…</p>';
-  }
-
-  let filteredSamples = samples;
-  if (Number.isFinite(timeRangeMs) && timeRangeMs > 0) {
-    const cutoff = Date.now() - timeRangeMs;
-    filteredSamples = samples.filter(sample => sample.timestamp >= cutoff);
-    if (filteredSamples.length === 0) {
-      return '<p class="history-empty">所选时间范围内无采样数据</p>';
-    }
   }
 
   const width = 840;
@@ -997,70 +897,45 @@ function renderSessionHashrateTrend(
   const finiteNonNegative = value =>
     typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 
-  // Global maximum across all visible series (shared Y scale).
+  // Use only the 10-second hashrate window (index 0)
   let maxHashrate = 1;
-  for (let seriesIdx = 0; seriesIdx < 6; seriesIdx++) {
-    if (!visibleSeries[seriesIdx]) continue;
-    for (const sample of filteredSamples) {
-      const raw = Array.isArray(sample.hashrates) ? sample.hashrates[seriesIdx] : (seriesIdx === 0 ? sample.hashrate : 0);
-      const value = finiteNonNegative(raw) ?? 0;
-      if (value > maxHashrate) maxHashrate = value;
-    }
+  for (const sample of samples) {
+    const raw = Array.isArray(sample.hashrates) ? sample.hashrates[0] : sample.hashrate;
+    const value = finiteNonNegative(raw) ?? 0;
+    if (value > maxHashrate) maxHashrate = value;
   }
 
   // Shared X coordinates.
-  const xCoords = filteredSamples.map((_, idx) =>
-    filteredSamples.length === 1
+  const xCoords = samples.map((_, idx) =>
+    samples.length === 1
       ? width / 2
-      : padding + (idx / (filteredSamples.length - 1)) * (width - padding * 2)
+      : padding + (idx / (samples.length - 1)) * (width - padding * 2)
   );
 
-  const chartColors = [
-    "var(--chart-blue)",
-    "var(--chart-purple)",
-    "var(--chart-cyan)",
-    "var(--chart-green)",
-    "var(--chart-yellow)",
-    "var(--chart-red)",
-  ];
+  const points = samples.map((sample, idx) => {
+    const raw = Array.isArray(sample.hashrates) ? sample.hashrates[0] : sample.hashrate;
+    const value = finiteNonNegative(raw) ?? 0;
+    const x = xCoords[idx];
+    const y = height - padding - (value / maxHashrate) * (height - padding * 2);
+    return { x, y, value };
+  });
 
-  // Build one <path> per visible series.
-  const seriesPaths = [];
-  const seriesPointsMarkup = [];
+  const d = points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(" ");
 
-  for (let seriesIdx = 0; seriesIdx < 6; seriesIdx++) {
-    if (!visibleSeries[seriesIdx]) continue;
+  // Area under the curve
+  const area = `${d} L ${xCoords[xCoords.length - 1].toFixed(2)} ${height - padding} L ${xCoords[0].toFixed(2)} ${height - padding} Z`;
 
-    const points = filteredSamples.map((sample, idx) => {
-      const raw = Array.isArray(sample.hashrates) ? sample.hashrates[seriesIdx] : (seriesIdx === 0 ? sample.hashrate : 0);
-      const value = finiteNonNegative(raw) ?? 0;
-      const x = xCoords[idx];
-      const y = height - padding - (value / maxHashrate) * (height - padding * 2);
-      return { x, y, value };
-    });
-
-    const d = points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(" ");
-    seriesPaths.push({ d, seriesIdx });
-
-    const seriesPoints = points.map((p, idx) => `
-      <circle class="history-chart-point" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}"
-        r="${idx === points.length - 1 ? 4.5 : 2.8}"
-        data-series="${seriesIdx}"
-        style="display: block;">
-        <title>${escapeHtml(formatHashrate(p.value))} · ${escapeHtml(new Date(filteredSamples[idx].timestamp).toLocaleTimeString())}</title>
-      </circle>
-    `).join("");
-    seriesPointsMarkup.push(seriesPoints);
-  }
-
-  // Area under the first visible series (keeps the old filled look).
-  const area = seriesPaths[0]
-    ? `${seriesPaths[0].d} L ${xCoords[xCoords.length - 1].toFixed(2)} ${height - padding} L ${xCoords[0].toFixed(2)} ${height - padding} Z`
-    : "";
+  const seriesPointsMarkup = points.map((p, idx) => `
+    <circle class="history-chart-point" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}"
+      r="${idx === points.length - 1 ? 4.5 : 2.8}"
+      style="display: block;">
+      <title>${escapeHtml(formatHashrate(p.value))} · ${escapeHtml(new Date(samples[idx].timestamp).toLocaleTimeString())}</title>
+    </circle>
+  `).join("");
 
   return `
     <svg class="session-hashrate-trend" viewBox="0 0 ${width} ${height}" role="img"
-         aria-label="最近 ${filteredSamples.length} 次成功刷新的算力趋势">
+         aria-label="最近 ${samples.length} 次成功刷新的算力趋势">
       <title>最近算力趋势（当前配置、本次页面会话）</title>
       <defs>
         <linearGradient id="sessionHashrateFill" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -1073,17 +948,9 @@ function renderSessionHashrateTrend(
         <line x1="${padding}" y1="${height / 2}" x2="${width - padding}" y2="${height / 2}"/>
         <line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}"/>
       </g>
-      ${area ? `<path class="history-chart-area" d="${area}"/>` : ""}
-      ${seriesPaths.map(s => `
-        <path class="history-chart-line"
-              data-series="${s.seriesIdx}"
-              d="${s.d}"
-              stroke="${chartColors[s.seriesIdx]}"
-              stroke-width="2"
-              fill="none"
-              stroke-linecap="round"
-              stroke-linejoin="round"/>`).join("")}
-      ${seriesPointsMarkup.join("")}
+      <path class="history-chart-area" d="${area}"/>
+      <path class="history-chart-line" d="${d}" stroke="var(--chart-blue)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      ${seriesPointsMarkup}
       <text class="history-axis-label" x="${padding}" y="${height - 5}">较早</text>
       <text class="history-axis-label" x="${width - padding}" y="${height - 5}" text-anchor="end">最近</text>
     </svg>
@@ -1091,135 +958,14 @@ function renderSessionHashrateTrend(
 }
 
 /* ==========================================================================
-   Optional interactive session-history chart
-   ========================================================================== */
-async function showAdvancedHistoryChart(samples, fallbackNodes) {
-  const container = document.getElementById("sessionHistoryChart");
-  const button = document.getElementById("toggleAdvancedHistoryChart");
-  const status = document.getElementById("sessionHistoryChartStatus");
-  if (!container || !button || !status || !advancedHistoryChartEnabled) return;
-
-  const renderId = ++advancedHistoryChartRenderId;
-  const mountController = new AbortController();
-  advancedHistoryChartMountController = mountController;
-  status.textContent = "正在加载本地图表库…";
-
-  try {
-    advancedHistoryChartModulePromise ??= import("./advanced-history-chart.js").catch(error => {
-      advancedHistoryChartModulePromise = null;
-      throw error;
-    });
-    const chartModule = await advancedHistoryChartModulePromise;
-    if (renderId !== advancedHistoryChartRenderId || !advancedHistoryChartEnabled) return;
-
-    const cleanup = await chartModule.mountAdvancedHistoryChart(
-      container, samples, formatHashrate, mountController.signal
-    );
-    if (renderId !== advancedHistoryChartRenderId || !advancedHistoryChartEnabled) {
-      cleanup();
-      return;
-    }
-
-    advancedHistoryChartCleanup = cleanup;
-    status.textContent = samples.length < 2
-      ? "至少需要两次成功刷新才能绘制交互式趋势图。"
-      : "uPlot 交互式趋势图已启用；悬停可查看数据。";
-  } catch {
-    if (renderId !== advancedHistoryChartRenderId) return;
-    advancedHistoryChartEnabled = false;
-    restoreSessionHistoryFallback(container, fallbackNodes);
-    button.setAttribute("aria-pressed", "false");
-    button.textContent = "重试交互式图表";
-    status.textContent = "增强图表加载失败，已恢复轻量图表。";
-    showToast("交互式图表加载失败，默认图表仍可使用", "warning");
-  } finally {
-    if (advancedHistoryChartMountController === mountController) {
-      advancedHistoryChartMountController = null;
-    }
-  }
-}
-
-function initSessionHistoryChart(samples) {
-  const container = document.getElementById("sessionHistoryChart");
-  const button = document.getElementById("toggleAdvancedHistoryChart");
-  const status = document.getElementById("sessionHistoryChartStatus");
-  if (!container || !button || !status) return;
-
-  let fallbackNodes = Array.from(container.childNodes, node => node.cloneNode(true));
-
-  button.textContent = advancedHistoryChartEnabled ? "切换到轻量图表" : "启用交互式图表";
-  button.setAttribute("aria-pressed", String(advancedHistoryChartEnabled));
-  button.addEventListener("click", () => {
-    if (advancedHistoryChartEnabled) {
-      advancedHistoryChartEnabled = false;
-      disposeAdvancedHistoryChart();
-      restoreSessionHistoryFallback(container, fallbackNodes);
-      status.textContent = "当前使用轻量 SVG 图表。";
-      button.textContent = "启用交互式图表";
-      button.setAttribute("aria-pressed", "false");
-      return;
-    }
-
-    advancedHistoryChartEnabled = true;
-    button.textContent = "切换到轻量图表";
-    button.setAttribute("aria-pressed", "true");
-    void showAdvancedHistoryChart(samples, fallbackNodes);
-  });
-
-  if (advancedHistoryChartEnabled) {
-    void showAdvancedHistoryChart(samples, fallbackNodes);
-  } else {
-    status.textContent = "当前使用轻量 SVG 图表。";
-  }
-
-  // Lightweight chart controls live outside #sessionHistoryChart, so bind
-  // against document (not the SVG container). Redraw the SVG in place without
-  // recursively attaching more listeners to the toolbar controls.
-  const redrawLightweightChart = () => {
-    container.innerHTML = renderSessionHashrateTrend(samples, chartSeriesVisibility, chartTimeRangeMs);
-    fallbackNodes = Array.from(container.childNodes, node => node.cloneNode(true));
-  };
-  const useLightweightChart = () => {
-    if (!advancedHistoryChartEnabled) return;
-    advancedHistoryChartEnabled = false;
-    disposeAdvancedHistoryChart();
-    button.textContent = "启用交互式图表";
-    button.setAttribute("aria-pressed", "false");
-    status.textContent = "当前使用轻量 SVG 图表。";
-  };
-
-  document.querySelectorAll(".chart-series-toggle input[type=checkbox]").forEach(checkbox => {
-    checkbox.addEventListener("change", () => {
-      const seriesIndex = Number.parseInt(checkbox.value, 10);
-      if (!Number.isInteger(seriesIndex) || seriesIndex < 0 || seriesIndex >= SERIES_LABELS.length) return;
-      chartSeriesVisibility[seriesIndex] = checkbox.checked;
-      saveChartSeriesVisibility();
-      useLightweightChart();
-      redrawLightweightChart();
-    });
-  });
-
-  const timeRangeSelect = document.getElementById("chartTimeRange");
-  timeRangeSelect?.addEventListener("change", () => {
-    const value = Number.parseInt(timeRangeSelect.value, 10);
-    if (!TIME_RANGE_OPTIONS.some(option => option.value === value)) return;
-    chartTimeRangeMs = value;
-    saveChartTimeRange();
-    useLightweightChart();
-    redrawLightweightChart();
-  });
-}
-
-/* ==========================================================================
    Dashboard Rendering
    ========================================================================== */
 function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
-  disposeAdvancedHistoryChart();
   latestSummaryData = data;
   const historySamples = stale
     ? getMetricHistory()
     : recordMetricSample(data, Date.now(), loadActiveProfileId() || "current");
-  const sessionHashrateTrend = renderSessionHashrateTrend(historySamples, chartSeriesVisibility, chartTimeRangeMs);
+  const sessionHashrateTrend = renderSessionHashrateTrend(historySamples);
   // Header info
   const status = stale
     ? { cls: "status-warning", text: "离线缓存" }
@@ -1369,26 +1115,8 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
             <div class="card-title">会话算力趋势</div>
             <div class="card-label">最近 30 次成功刷新 · 切换配置或重新连接后重置 · 仅保留在当前页面会话</div>
           </div>
-          <div class="chart-controls">
-            <div class="chart-series-toggle" aria-label="显示/隐藏时间窗口">
-              ${SERIES_LABELS.map((label, i) => `
-                <label class="chart-series-item">
-                  <input type="checkbox" value="${i}" ${chartSeriesVisibility[i] ? "checked" : ""}>
-                  <span>${label}</span>
-                </label>
-              `).join("")}
-            </div>
-            <select id="chartTimeRange" class="input-field input-field-sm" aria-label="图表时间范围">
-              ${TIME_RANGE_OPTIONS.map(opt => `
-                <option value="${opt.value}" ${chartTimeRangeMs === opt.value ? "selected" : ""}>${opt.label}</option>
-              `).join("")}
-            </select>
-            <button class="history-chart-toggle" id="toggleAdvancedHistoryChart" type="button"
-                    aria-pressed="false">启用交互式图表</button>
-          </div>
         </div>
         <div class="history-chart" id="sessionHistoryChart">${sessionHashrateTrend}</div>
-        <p class="history-chart-status" id="sessionHistoryChartStatus" role="status" aria-live="polite"></p>
       </div>
     </div>
 
@@ -1445,8 +1173,6 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
 
   els.dashboard.innerHTML = html;
   els.dashboard.className = "";
-  initSessionHistoryChart(historySamples);
-
   // Initialize chart point tooltips (one delegated listener per chart,
   // instead of one per data point per render).
   initChartTooltips();
@@ -1497,7 +1223,6 @@ function initChartTooltips() {
  * profile. Shared by the settings dialog and the header Proxy switcher.
  */
 async function reconnectProfile(profile, overlay = null) {
-  disposeAdvancedHistoryChart();
   stopAutoRefresh();
   if (overlay) closeModal(overlay);
   syncHeaderControls();
@@ -2377,7 +2102,6 @@ async function init() {
     consumeConfigCleanupWarning,
     onConfigCleanupWarning: () => {
       showToast("发现损坏的连接配置，但浏览器阻止清理；请清理此站点的浏览数据后重试", "warning");
-      disposeAdvancedHistoryChart();
     },
     loadActiveProfileId,
     renderCachedSummary,
