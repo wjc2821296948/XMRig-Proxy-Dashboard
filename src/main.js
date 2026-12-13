@@ -652,21 +652,29 @@ function renderConnectForm(prefill = {}) {
         <li>
           <span class="onboarding-step-number" aria-hidden="true"></span>
           <div class="onboarding-step-content">
-            <strong>步骤 1：</strong>在 XMRig Proxy 配置中启用 HTTP API：
-            <pre class="onboarding-code"><code>{ "api": { "enabled": true, "port": 8080, "access-token": "..." } }</code></pre>
+            <strong>步骤 1：</strong>当前上游 XMRig Proxy 的 <code>config.json</code> 使用 <code>http</code> 节点：
+            <pre class="onboarding-code"><code>{
+  "http": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 8080,
+    "access-token": "your-secure-token-here",
+    "restricted": true
+  }
+}</code></pre>
+            将 Token 替换为强随机值；绑定 <code>0.0.0.0</code> 会监听所有网卡，请用防火墙限制为可信来源。
           </div>
         </li>
         <li>
           <span class="onboarding-step-number" aria-hidden="true"></span>
           <div class="onboarding-step-content">
-            <strong>步骤 2：</strong>设置 <code>restricted: false</code> 以允许配置模式（可选）
+            <strong>步骤 2：</strong>保持 <code>restricted: true</code>（默认只读模式），本面板仅需读取 <code>GET /1/summary</code>。
           </div>
         </li>
         <li>
           <span class="onboarding-step-number" aria-hidden="true"></span>
           <div class="onboarding-step-content">
-            <strong>步骤 3：</strong>配置 CORS：
-            <pre class="onboarding-code"><code>{ "cors_origins": ["https://your-dashboard.domain"] }</code></pre>
+            <strong>步骤 3：</strong>按部署方式处理 CORS：当前上游 Proxy 直连响应已包含跨域头；若经反向代理，保留 <code>Access-Control-Allow-Origin</code>，支持 <code>OPTIONS</code> 预检及 <code>Authorization</code> 请求头，或将面板与 <code>/1/summary</code> 部署为同一 HTTPS 源。
           </div>
         </li>
         <li>
@@ -681,9 +689,11 @@ function renderConnectForm(prefill = {}) {
         <div class="onboarding-faq-body">
           <dl class="onboarding-faq-list">
             <dt>跨域报错</dt>
-            <dd>检查 Proxy 的 <code>cors_origins</code> 配置，确保包含本面板的域名（如 <code>https://your-dashboard.domain</code>）。</dd>
+            <dd>检查 HTTPS 混合内容、网络可达性，以及反向代理是否保留上游 CORS 响应并转发 <code>OPTIONS</code> 与 <code>Authorization</code>；同源反向代理可避免跨域。不要在 Proxy 配置中添加跨域字段。</dd>
             <dt>401 Unauthorized</dt>
             <dd>Token 不匹配或 Proxy 未配置 <code>access-token</code>。请确认两边填写的 Token 完全一致。</dd>
+            <dt>高级选项：<code>restricted: false</code></dt>
+            <dd><strong>安全警告：</strong>本面板不需要关闭受限模式。只有其他工具确需远程配置时才考虑；这会开放敏感信息和远程修改能力，必须使用强 Token，并通过可信网络、防火墙或访问控制限制来源。</dd>
           </dl>
         </div>
       </details>
