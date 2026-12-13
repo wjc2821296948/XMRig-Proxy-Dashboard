@@ -43,7 +43,7 @@ import { registerSnapshotExport } from "./snapshot-export.js";
 import { clearMetricHistory, getMetricHistory, recordMetricSample } from "./metrics-history.js";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "./offline-snapshot.js";
 import { applyLocale, setLocalizedText, translateUiText } from "./i18n-ui.js";
-import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings, alertCooldownSeconds, testAlertRules } from "./alert-preferences.js";
+import { loadAlertSettings, readAlertSettingsInputs, saveAlertSettings, alertCooldownSeconds, testAlertRules } from "./alert-preferences.js";
 import { transitionAlertState } from "./alert-rules.js";
 import {
   getBrowserNotificationPermission,
@@ -1697,48 +1697,29 @@ function openSettingsModal(selectedProfileId = null) {
   });
 
   const saveAlertSettingsButton = document.getElementById("saveAlertSettings");
-  saveAlertSettingsButton.addEventListener("click", () => {
-    const readOptionalThreshold = id => readOptionalThresholdInput(document.getElementById(id));
-    const minimumHashrateKhS = readOptionalThreshold("sAlertHashrate");
-    const minimumMiners = readOptionalThreshold("sAlertMiners");
-    const maximumRejectedSharePercent = readOptionalThreshold("sAlertRejected");
-    const cooldownInput = document.getElementById("sAlertCooldown");
-    const cooldownSeconds = readOptionalThresholdInput(cooldownInput);
-    if (cooldownSeconds === null) {
-      showToast("请输入冷却时间；0 表示不等待", "warning");
-      cooldownInput.focus();
-      return;
+  const readCurrentAlertSettings = () => {
+    const result = readAlertSettingsInputs({
+      minimumHashrateKhS: document.getElementById("sAlertHashrate"),
+      minimumMiners: document.getElementById("sAlertMiners"),
+      maximumRejectedSharePercent: document.getElementById("sAlertRejected"),
+      cooldown: document.getElementById("sAlertCooldown"),
+    });
+    if (result.error) {
+      showToast(result.error.message, "warning");
+      result.error.input.focus();
+      return null;
     }
+    return result.preferences;
+  };
 
-    if (minimumHashrateKhS !== null && Number.isNaN(minimumHashrateKhS)) {
-      showToast("请输入有效的最低算力，且不能小于 0", "warning");
-      document.getElementById("sAlertHashrate").focus();
-      return;
-    }
-    if (minimumMiners !== null && (!Number.isInteger(minimumMiners) || minimumMiners < 0)) {
-      showToast("最低矿工数必须是非负整数", "warning");
-      document.getElementById("sAlertMiners").focus();
-      return;
-    }
-    if (Number.isNaN(maximumRejectedSharePercent)
-        || (maximumRejectedSharePercent !== null && maximumRejectedSharePercent > 100)) {
-      showToast("拒绝份额比例必须在 0 到 100 之间", "warning");
-      document.getElementById("sAlertRejected").focus();
-      return;
-    }
-    if (!Number.isInteger(cooldownSeconds) || cooldownSeconds < 0 || cooldownSeconds > 86400) {
-      showToast("冷却时间必须是 0 到 86400 的整数秒", "warning");
-      document.getElementById("sAlertCooldown").focus();
-      return;
-    }
+  saveAlertSettingsButton.addEventListener("click", () => {
+    const preferences = readCurrentAlertSettings();
+    if (!preferences) return;
 
     const currentAlertSettings = loadAlertSettings();
     const saved = saveAlertSettings({
       ...currentAlertSettings,
-      minimumHashrateKhS,
-      minimumMiners,
-      maximumRejectedSharePercent,
-      cooldownMs: cooldownSeconds * 1000,
+      ...preferences,
     });
     showToast(
       saved ? "本地告警设置已保存" : "本地告警设置保存失败：浏览器存储不可用或空间不足",
@@ -1750,6 +1731,9 @@ function openSettingsModal(selectedProfileId = null) {
   const alertPreview = document.getElementById("alertPreview");
   testAlertSettingsButton.addEventListener("click", async () => {
     if (testAlertSettingsButton.disabled) return;
+    const preferences = readCurrentAlertSettings();
+    if (!preferences) return;
+
     testAlertSettingsButton.disabled = true;
     testAlertSettingsButton.setAttribute("aria-busy", "true");
 
@@ -1760,7 +1744,6 @@ function openSettingsModal(selectedProfileId = null) {
         data = await request("/1/summary");
       }
 
-      const preferences = loadAlertSettings();
       const result = testAlertRules(data, preferences, alertTransitionState);
       const rows = [];
       const addRow = (message, tone = "muted", summary = false) => {
