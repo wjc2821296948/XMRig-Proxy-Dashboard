@@ -55,7 +55,7 @@ test("connection flow exposes labeled controls and keyboard submission", () => {
   const main = read("src/main.js");
   const connect = extractTemplateLiteral(
     main,
-    'const { apiUrl = "", apiToken = "", remember = true } = prefill;\r\n  els.dashboard.innerHTML =',
+    'const { apiUrl = "", apiToken = "", remember = true } = prefill;',
   );
 
   assert.match(connect, /role="dialog" aria-labelledby="connect-title"/);
@@ -93,7 +93,7 @@ test("shortcut help has a real trigger and an independently extractable accessib
   assert.match(help, /<h3[^>]+id="shortcuts-help-title"/);
   assert.match(help, /<button class="modal-close" aria-label="关闭"/);
   assert.match(help, /<td class="key">R<\/td>/);
-  assert.match(help, /<td class="key">1-6<\/td>/);
+  assert.match(help, /<td class="key">1-6<\/td><td>高亮会话趋势采样点<\/td>/);
 });
 
 test("view-mode control is keyboard-focusable and handles keyboard activation", () => {

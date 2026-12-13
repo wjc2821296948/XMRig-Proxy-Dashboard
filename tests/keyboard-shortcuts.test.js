@@ -250,15 +250,45 @@ test("the misleading no-op manual refresh compatibility API is not exported", ()
   assert.equal(Object.hasOwn(keyboardShortcuts, "registerManualRefresh"), false);
 });
 
-test("main retains shortcut cleanup and does not bypass the real refresh control", () => {
+test("main initializes shortcut cleanup before use and reuses it across repeated initialization", () => {
   const main = read("src/main.js");
-  assert.match(main, /cleanupKeyboardShortcuts\?\.\(\);/);
-  assert.match(main, /cleanupKeyboardShortcuts = registerKeyboardShortcuts\(\{/);
-  const registration = main.slice(
-    main.indexOf("cleanupKeyboardShortcuts = registerKeyboardShortcuts"),
-    main.indexOf("cleanupVisibilityRefresh", main.indexOf("cleanupKeyboardShortcuts = registerKeyboardShortcuts")),
+  const globalState = main.slice(
+    main.indexOf("// Global state"),
+    main.indexOf("function disposeAdvancedHistoryChart"),
   );
+  const registrationStart = main.indexOf("  cleanupKeyboardShortcuts?.();");
+  const registrationEnd = main.indexOf("  // Background tabs", registrationStart);
+  assert.notEqual(registrationStart, -1);
+  assert.notEqual(registrationEnd, -1);
+  const registration = main.slice(registrationStart, registrationEnd);
   assert.doesNotMatch(registration, /refresh:\s*fetchAndRender/);
+
+  let registrations = 0;
+  let cleanups = 0;
+  const context = {
+    createStatusTracker: () => ({}),
+    registerKeyboardShortcuts: () => {
+      registrations += 1;
+      return () => { cleanups += 1; };
+    },
+    showHelp: () => {},
+    closeAllModals: () => {},
+    openSettingsModal: () => {},
+    toggleTheme: () => {},
+    highlightChartSeries: () => {},
+  };
+  vm.runInNewContext(`
+    ${globalState}
+    function initializeShortcuts() {
+      ${registration}
+    }
+    this.initializeShortcuts = initializeShortcuts;
+  `, context);
+
+  context.initializeShortcuts();
+  context.initializeShortcuts();
+  assert.equal(registrations, 2);
+  assert.equal(cleanups, 1);
 });
 
 test("chart highlighting uses each real session-trend point without exposing undefined data", () => {
@@ -268,7 +298,7 @@ test("chart highlighting uses each real session-trend point without exposing und
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const functionSource = main.slice(start, end);
-  const labels = ["10秒", "1分钟", "15分钟", "1小时", "12小时", "24小时"];
+  const labels = ["会话采样点 1", "会话采样点 2", "会话采样点 3", "会话采样点 4", "会话采样点 5", "会话采样点 6"];
 
   for (let selectedIndex = 0; selectedIndex < labels.length; selectedIndex += 1) {
     const points = labels.map(() => ({
@@ -302,9 +332,18 @@ test("chart highlighting uses each real session-trend point without exposing und
   }
 });
 
+test("session-trend highlighting has a visible SVG treatment", () => {
+  const styles = read("styles.css");
+  assert.match(
+    styles,
+    /\.session-hashrate-trend \.history-chart-point\.highlighted\s*\{[^}]*stroke:\s*var\(--accent-copper\)[^}]*stroke-width:\s*3/s,
+  );
+});
+
 test("the shortcut PR does not include chart, proxy-switcher, or refresh-selector feature branches", () => {
   const main = read("src/main.js");
   const styles = read("styles.css");
   assert.equal(/CHART_SERIES_KEY|chartSeriesVisibility|chartTimeRange|chart-series-toggle|populateProxySwitcher|els\.proxySwitcher|els\.refreshInterval/.test(main), false, "out-of-scope feature code remains in main.js");
   assert.equal(/^\.chart-(?:controls|series-toggle|series-item)\b/m.test(styles), false, "out-of-scope chart control styles remain in styles.css");
+  assert.equal(/^\.input-field-sm\b/m.test(styles), false, "unused compact-selector styles remain in styles.css");
 });

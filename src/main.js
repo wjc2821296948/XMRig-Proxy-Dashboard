@@ -85,6 +85,7 @@ let fetchAbortController = null;
 let latestSummaryData = null;
 let cleanupVisibilityRefresh = null;
 let cleanupManualRefresh = null;
+let cleanupKeyboardShortcuts = null;
 let connectPending = false;
 let advancedHistoryChartEnabled = false;
 let advancedHistoryChartModulePromise = null;
@@ -312,7 +313,7 @@ function showHelp() {
               <tr><td class="key">Esc</td><td>关闭弹窗/选择器</td><td class="group">导航</td></tr>
               <tr><td class="key">Ctrl/Cmd + ,</td><td>打开设置</td><td class="group">导航</td></tr>
               <tr><td class="key">T</td><td>切换深/浅主题</td><td class="group">视图</td></tr>
-              <tr><td class="key">1-6</td><td>高亮算力图表时间窗口</td><td class="group">数据</td></tr>
+              <tr><td class="key">1-6</td><td>高亮会话趋势采样点</td><td class="group">数据</td></tr>
             </tbody>
           </table>
         </div>
@@ -334,7 +335,7 @@ function showHelp() {
 
 /**
  * Highlight a specific session-hashrate-trend data point in the history chart.
- * @param {number} index - 0-based index for the 6 time-window labels (10s..24h)
+ * @param {number} index - 0-based session sample index selected by keys 1-6
  */
 function highlightChartSeries(index) {
   const points = document.querySelectorAll(".session-hashrate-trend .history-chart-point");
@@ -345,13 +346,9 @@ function highlightChartSeries(index) {
     point.classList.toggle("highlighted", i === index);
   });
 
-  // Show a toast with the selected time window info
-  const timeLabels = ["10秒", "1分钟", "15分钟", "1小时", "12小时", "24小时"];
-  if (index >= 0 && index < timeLabels.length) {
-    const point = points[index];
-    if (point) {
-      showToast(`高亮: ${timeLabels[index]}`, "info", 1500);
-    }
+  // Identify the selected session sample rather than calling it a time window.
+  if (index >= 0 && index < points.length) {
+    showToast(`高亮: 会话采样点 ${index + 1}`, "info", 1500);
   }
 }
 
@@ -2146,7 +2143,7 @@ async function init() {
 
   // Register global keyboard shortcuts
   cleanupKeyboardShortcuts?.();
-  const cleanupKeyboardShortcuts = registerKeyboardShortcuts({
+  cleanupKeyboardShortcuts = registerKeyboardShortcuts({
     showHelp,
     closeModals: closeAllModals,
     openSettings: openSettingsModal,
