@@ -49,7 +49,7 @@ test("brief zero-miner blips do not immediately go offline", () => {
 
   assert.deepEqual(
     getStatusInfo(sample({ now: 0, max: 10, uptime: 110 }), tracker, 10_000),
-    { cls: "status-online", text: "在线", detail: "当前矿工数 10，接受率 0.00%" },
+    { cls: "status-online", text: "在线", detail: "矿工数为 0，宽限期内（20 秒后判离线）" },
   );
 
   assert.deepEqual(
@@ -98,7 +98,7 @@ test("health uses accepted/rejected deltas from the results object", () => {
       tracker,
       10_000,
     ),
-    { cls: "status-warning", text: "预警", detail: "拒绝率 0.0% > 阈值 50.0%" },
+    { cls: "status-warning", text: "预警", detail: "拒绝率 100.0% > 阈值 50.0%" },
   );
 });
 
@@ -117,7 +117,7 @@ test("health still works with a 120-second refresh interval", () => {
       tracker,
       120_000,
     ),
-    { cls: "status-warning", text: "预警", detail: "拒绝率 0.0% > 阈值 50.0%" },
+    { cls: "status-warning", text: "预警", detail: "拒绝率 100.0% > 阈值 50.0%" },
   );
 });
 

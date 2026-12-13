@@ -43,6 +43,13 @@ import { registerSnapshotExport } from "./snapshot-export.js";
 import { clearMetricHistory, getMetricHistory, recordMetricSample } from "./metrics-history.js";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "./offline-snapshot.js";
 import { applyLocale, setLocalizedText, translateUiText } from "./i18n-ui.js";
+import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings, alertCooldownSeconds } from "./alert-preferences.js";
+import { transitionAlertState } from "./alert-rules.js";
+import {
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+  sendAlertNotification,
+} from "./alert-notifications.js";
 
 function processLocalAlerts(data) {
   const profileId = loadActiveProfileId() || "current";

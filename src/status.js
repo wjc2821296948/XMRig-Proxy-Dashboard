@@ -238,9 +238,15 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
     const zeroAge = nowMs - tracker.zeroSince;
 
     if (zeroAge < tracker.cfg.zeroGraceMs) {
-      // Preserve the last known stable state through a short zero blip.
+      // Preserve the last known stable state through a short zero blip,
+      // but update the detail to reflect the current zero-miner grace period.
       if (tracker.lastStableStatus) {
-        return tracker.lastStableStatus;
+        const remainingSec = Math.round((tracker.cfg.zeroGraceMs - zeroAge) / 1000);
+        return status(
+          tracker.lastStableStatus.cls,
+          tracker.lastStableStatus.text,
+          `矿工数为 0，宽限期内（${remainingSec} 秒后判离线）`,
+        );
       }
 
       return status("status-waiting", "等待中", `矿工数为 0，宽限期内（${Math.round((tracker.cfg.zeroGraceMs - zeroAge) / 1000)} 秒后判离线）`);
@@ -293,11 +299,11 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
       detail = `当前矿工数 ${minerCount}，近期峰值 ${recentPeak}，低于 ${Math.round(tracker.cfg.warningRatio * 100)}% 阈值`;
     }
     if (healthWarning) {
-      const ratePct = (acceptanceRate * 100).toFixed(1);
-      const thresholdPct = (tracker.cfg.warningRatio * 100).toFixed(1);
+      const rejectionRatePct = ((1 - acceptanceRate) * 100).toFixed(1);
+      const thresholdPct = ((1 - tracker.cfg.warningRatio) * 100).toFixed(1);
       detail = detail
-        ? `${detail}；拒绝率 ${ratePct}% > 阈值 ${thresholdPct}%`
-        : `拒绝率 ${ratePct}% > 阈值 ${thresholdPct}%`;
+        ? `${detail}；拒绝率 ${rejectionRatePct}% > 阈值 ${thresholdPct}%`
+        : `拒绝率 ${rejectionRatePct}% > 阈值 ${thresholdPct}%`;
     }
     const warning = status("status-warning", "预警", detail);
     tracker.lastStableStatus = warning;
