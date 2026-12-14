@@ -367,6 +367,55 @@ h1 {
   color: var(--text-on-accent-yellow);
 }
 
+/* Semantic icons for status badges (color-blind friendly) */
+.status-online::before {
+  content: "●";
+  font-size: 0.7em;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+  color: inherit;
+}
+
+.status-offline::before {
+  content: "■";
+  font-size: 0.7em;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+  color: inherit;
+}
+
+.status-warning::before {
+  content: "▲";
+  font-size: 0.7em;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+  color: inherit;
+}
+
+.status-waiting::before {
+  content: "◆";
+  font-size: 0.7em;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+  color: inherit;
+}
+
+.status-restarting::before {
+  content: "⟳";
+  font-size: 0.7em;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+  color: inherit;
+  animation: spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-restarting::before {
+    animation: none;
+  }
+}
+
+
 
 /* ==========================================================================
    Grid System

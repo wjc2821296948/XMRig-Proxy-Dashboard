@@ -328,7 +328,7 @@ different questions:
 | Element | Question it answers | Driven by |
 |---|---|---|
 | Header Ribbon (dot + "Read-only viewer") | **Login state**: am I successfully talking to a Proxy right now? | `setRibbonConnectState("connected" \| "disconnected")` |
-| Status badge (dot + Waiting / Restarting / Offline / Warning / Online) | **Business state**: miner connectivity and recent share health | `getStatusInfo(data, tracker)` |
+| Status badge (semantic icon + Waiting / Restarting / Offline / Warning / Online, hover for the reason) | **Business state**: miner connectivity and recent share health | `getStatusInfo(data, tracker)` |
 
 Ribbon green = the last `/1/summary` returned 2xx. Ribbon yellow =
 no config saved, or a 401 / connect failure happened. The badge

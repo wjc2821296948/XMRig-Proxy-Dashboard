@@ -794,6 +794,8 @@ async function handleConnect() {
   renderSkeleton(els.dashboard, 6);
   els.statusBadge.textContent = "连接中...";
   els.statusBadge.className = "status-badge status-warning";
+  // Do not keep the previous status rationale on the transitional badge.
+  els.statusBadge.title = "";
 
   try {
     // Kick off the write-access probe in parallel with the first /1/summary
@@ -998,6 +1000,7 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
     : getStatusInfo(data, statusTracker);
   els.statusBadge.textContent = status.text;
   els.statusBadge.className = `status-badge ${status.cls}`;
+  els.statusBadge.title = status.detail || "";
   els.workerId.textContent = `Worker: ${data.worker_id || "未知"} | 版本: ${data.version || "未知"}`;
   els.lastUpdate.textContent = stale
     ? `缓存时间: ${new Date(cachedAt).toLocaleString()}`
