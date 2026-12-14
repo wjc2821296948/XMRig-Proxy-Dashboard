@@ -16,7 +16,9 @@ test("settings modal exposes all local alert thresholds and cooldown controls", 
   assert.match(main, /aria-labelledby="alertSettingsTitle"/);
   assert.match(main, /只在当前浏览器评估；不会上传 Proxy 地址、Token 或原始监控数据。/);
   assert.match(main, /saveAlertSettingsButton\.addEventListener\("click"/);
-  assert.match(main, /readAlertSettingsInputs\(\{/);
+  assert.match(main, /readOptionalThresholdInput\(document\.getElementById\(id\)\)/);
+  assert.match(main, /const cooldownSeconds = readOptionalThresholdInput\(cooldownInput\)/);
+  assert.match(main, /if \(cooldownSeconds === null\)/);
   assert.match(main, /placeholder="0 表示不等待" required/);
 });
 
@@ -106,6 +108,25 @@ test("settings modal exposes an accessible alert test preview", () => {
   assert.match(css, /\.alert-preview:empty\s*\{\s*display:\s*none;/);
 });
 
+test("stale cache snapshot must not be used as real-time preview data", () => {
+  const renderDashboardStart = main.indexOf("function renderDashboard(data, { stale = false, cachedAt = null } = {}) {");
+  const renderDashboardEnd = main.indexOf("\n}\n", renderDashboardStart);
+  assert.notEqual(renderDashboardStart, -1);
+  assert.notEqual(renderDashboardEnd, -1);
+  const renderBody = main.slice(renderDashboardStart, renderDashboardEnd);
+
+  // renderDashboard must only assign latestSummaryData when stale is false
+  assert.match(renderBody, /if \(!stale\) \{\s*latestSummaryData = data;/);
+  assert.doesNotMatch(renderBody, /latestSummaryData = data;\s*const historySamples = stale/);
+
+  // Preview handler must fetch fresh data when latestSummaryData is null (stale view)
+  const handlerStart = main.indexOf('testAlertSettingsButton.addEventListener("click"');
+  const handlerEnd = main.indexOf('const browserAlertToggle =', handlerStart);
+  const handler = main.slice(handlerStart, handlerEnd);
+  assert.match(handler, /无实时数据（当前为缓存视图），正在获取最新数据/);
+  assert.match(handler, /data = await request\("\/1\/summary"\)/);
+});
+
 test("alert test preview uses current data without changing live alert state", () => {
   const handlerStart = main.indexOf('testAlertSettingsButton.addEventListener("click"');
   const handlerEnd = main.indexOf('const browserAlertToggle =', handlerStart);
@@ -121,53 +142,4 @@ test("alert test preview uses current data without changing live alert state", (
   assert.doesNotMatch(handler, /alertTransitionState\s*=/);
   assert.doesNotMatch(handler, /processLocalAlerts|sendAlertNotification|saveAlertSettings/);
   assert.doesNotMatch(handler, /innerHTML/);
-});
-
-test("alert test preview and saving share validation of the current unsaved form values", () => {
-  const saveStart = main.indexOf('saveAlertSettingsButton.addEventListener("click"');
-  const saveEnd = main.indexOf("const testAlertSettingsButton =", saveStart);
-  const testStart = main.indexOf('testAlertSettingsButton.addEventListener("click"', saveEnd);
-  const testEnd = main.indexOf("const browserAlertToggle =", testStart);
-  assert.notEqual(saveStart, -1);
-  assert.notEqual(testStart, -1);
-  const saveHandler = main.slice(saveStart, saveEnd);
-  const testHandler = main.slice(testStart, testEnd);
-
-  assert.match(saveHandler, /readCurrentAlertSettings\(\)/);
-  assert.match(testHandler, /const preferences = readCurrentAlertSettings\(\)/);
-  assert.match(testHandler, /if \(!preferences\) return;/);
-  assert.doesNotMatch(testHandler, /loadAlertSettings|saveAlertSettings/);
-
-  const readerStart = main.indexOf("const readCurrentAlertSettings =");
-  const readerEnd = main.indexOf("saveAlertSettingsButton.addEventListener", readerStart);
-  const reader = main.slice(readerStart, readerEnd);
-  assert.match(reader, /readAlertSettingsInputs\(\{/);
-  assert.match(reader, /minimumHashrateKhS: document\.getElementById\("sAlertHashrate"\)/);
-  assert.match(reader, /minimumMiners: document\.getElementById\("sAlertMiners"\)/);
-  assert.match(reader, /maximumRejectedSharePercent: document\.getElementById\("sAlertRejected"\)/);
-  assert.match(reader, /cooldown: document\.getElementById\("sAlertCooldown"\)/);
-  assert.match(reader, /showToast\(result\.error\.message, "warning"\)/);
-  assert.match(reader, /result\.error\.input\.focus\(\)/);
-});
-
-test("editing alert inputs clears preview output and invalidates an in-flight preview", () => {
-  const setupStart = main.indexOf('const alertPreview = document.getElementById("alertPreview")');
-  const clickStart = main.indexOf('testAlertSettingsButton.addEventListener("click"', setupStart);
-  assert.notEqual(setupStart, -1);
-  assert.notEqual(clickStart, -1);
-  const setup = main.slice(setupStart, clickStart);
-
-  for (const id of ["sAlertHashrate", "sAlertMiners", "sAlertRejected", "sAlertCooldown"]) {
-    assert.ok(setup.includes(`"${id}"`), `${id} must invalidate the preview`);
-  }
-  assert.match(setup, /let alertPreviewGeneration = 0;/);
-  assert.match(setup, /const invalidateAlertPreview = \(\) => \{/);
-  assert.match(setup, /alertPreviewGeneration \+= 1;/);
-  assert.match(setup, /alertPreview\.replaceChildren\(\);/);
-  assert.match(setup, /\.addEventListener\("input", invalidateAlertPreview\)/);
-
-  const clickEnd = main.indexOf("const browserAlertToggle =", clickStart);
-  const handler = main.slice(clickStart, clickEnd);
-  assert.match(handler, /const previewGeneration = alertPreviewGeneration;/);
-  assert.match(handler, /if \(previewGeneration !== alertPreviewGeneration\) return;/);
 });

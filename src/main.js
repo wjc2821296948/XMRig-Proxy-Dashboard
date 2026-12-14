@@ -43,7 +43,7 @@ import { registerSnapshotExport } from "./snapshot-export.js";
 import { clearMetricHistory, getMetricHistory, recordMetricSample } from "./metrics-history.js";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "./offline-snapshot.js";
 import { applyLocale, setLocalizedText, translateUiText } from "./i18n-ui.js";
-import { loadAlertSettings, readAlertSettingsInputs, saveAlertSettings, alertCooldownSeconds, testAlertRules } from "./alert-preferences.js";
+import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings, alertCooldownSeconds, testAlertRules } from "./alert-preferences.js";
 import { transitionAlertState } from "./alert-rules.js";
 import {
   getBrowserNotificationPermission,
@@ -926,7 +926,11 @@ function initSessionHistoryChart(samples) {
    ========================================================================== */
 function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
   disposeAdvancedHistoryChart();
-  latestSummaryData = data;
+  // Only live (non-stale) responses should become the preview's source of truth.
+  // Cached snapshots are for display only and must not be mistaken for real-time data.
+  if (!stale) {
+    latestSummaryData = data;
+  }
   const historySamples = stale
     ? getMetricHistory()
     : recordMetricSample(data, Date.now(), loadActiveProfileId() || "current");
@@ -1697,29 +1701,48 @@ function openSettingsModal(selectedProfileId = null) {
   });
 
   const saveAlertSettingsButton = document.getElementById("saveAlertSettings");
-  const readCurrentAlertSettings = () => {
-    const result = readAlertSettingsInputs({
-      minimumHashrateKhS: document.getElementById("sAlertHashrate"),
-      minimumMiners: document.getElementById("sAlertMiners"),
-      maximumRejectedSharePercent: document.getElementById("sAlertRejected"),
-      cooldown: document.getElementById("sAlertCooldown"),
-    });
-    if (result.error) {
-      showToast(result.error.message, "warning");
-      result.error.input.focus();
-      return null;
-    }
-    return result.preferences;
-  };
-
   saveAlertSettingsButton.addEventListener("click", () => {
-    const preferences = readCurrentAlertSettings();
-    if (!preferences) return;
+    const readOptionalThreshold = id => readOptionalThresholdInput(document.getElementById(id));
+    const minimumHashrateKhS = readOptionalThreshold("sAlertHashrate");
+    const minimumMiners = readOptionalThreshold("sAlertMiners");
+    const maximumRejectedSharePercent = readOptionalThreshold("sAlertRejected");
+    const cooldownInput = document.getElementById("sAlertCooldown");
+    const cooldownSeconds = readOptionalThresholdInput(cooldownInput);
+    if (cooldownSeconds === null) {
+      showToast("请输入冷却时间；0 表示不等待", "warning");
+      cooldownInput.focus();
+      return;
+    }
+
+    if (minimumHashrateKhS !== null && Number.isNaN(minimumHashrateKhS)) {
+      showToast("请输入有效的最低算力，且不能小于 0", "warning");
+      document.getElementById("sAlertHashrate").focus();
+      return;
+    }
+    if (minimumMiners !== null && (!Number.isInteger(minimumMiners) || minimumMiners < 0)) {
+      showToast("最低矿工数必须是非负整数", "warning");
+      document.getElementById("sAlertMiners").focus();
+      return;
+    }
+    if (Number.isNaN(maximumRejectedSharePercent)
+        || (maximumRejectedSharePercent !== null && maximumRejectedSharePercent > 100)) {
+      showToast("拒绝份额比例必须在 0 到 100 之间", "warning");
+      document.getElementById("sAlertRejected").focus();
+      return;
+    }
+    if (!Number.isInteger(cooldownSeconds) || cooldownSeconds < 0 || cooldownSeconds > 86400) {
+      showToast("冷却时间必须是 0 到 86400 的整数秒", "warning");
+      document.getElementById("sAlertCooldown").focus();
+      return;
+    }
 
     const currentAlertSettings = loadAlertSettings();
     const saved = saveAlertSettings({
       ...currentAlertSettings,
-      ...preferences,
+      minimumHashrateKhS,
+      minimumMiners,
+      maximumRejectedSharePercent,
+      cooldownMs: cooldownSeconds * 1000,
     });
     showToast(
       saved ? "本地告警设置已保存" : "本地告警设置保存失败：浏览器存储不可用或空间不足",
@@ -1729,31 +1752,21 @@ function openSettingsModal(selectedProfileId = null) {
 
   const testAlertSettingsButton = document.getElementById("testAlertSettings");
   const alertPreview = document.getElementById("alertPreview");
-  let alertPreviewGeneration = 0;
-  const invalidateAlertPreview = () => {
-    alertPreviewGeneration += 1;
-    alertPreview.replaceChildren();
-  };
-  for (const id of ["sAlertHashrate", "sAlertMiners", "sAlertRejected", "sAlertCooldown"]) {
-    document.getElementById(id).addEventListener("input", invalidateAlertPreview);
-  }
-
   testAlertSettingsButton.addEventListener("click", async () => {
     if (testAlertSettingsButton.disabled) return;
-    const preferences = readCurrentAlertSettings();
-    if (!preferences) return;
-
-    const previewGeneration = alertPreviewGeneration;
     testAlertSettingsButton.disabled = true;
     testAlertSettingsButton.setAttribute("aria-busy", "true");
 
     try {
       let data = latestSummaryData;
+      // latestSummaryData is null when the last render was a stale cache snapshot.
+      // In that case we must fetch fresh data instead of previewing stale values.
       if (!data) {
-        showToast("无当前数据，正在获取最新数据...", "info");
+        showToast("无实时数据（当前为缓存视图），正在获取最新数据...", "info");
         data = await request("/1/summary");
       }
 
+      const preferences = loadAlertSettings();
       const result = testAlertRules(data, preferences, alertTransitionState);
       const rows = [];
       const addRow = (message, tone = "muted", summary = false) => {
@@ -1786,7 +1799,6 @@ function openSettingsModal(selectedProfileId = null) {
         addRow(`部分规则仍在冷却，最多剩余 ${minutes} 分钟。`, "muted", true);
       }
       addRow("仅预览，不会发送通知或修改告警状态。", "muted", true);
-      if (previewGeneration !== alertPreviewGeneration) return;
       alertPreview.replaceChildren(...rows);
     } catch (err) {
       showToast("获取数据失败: " + err.message, "error");

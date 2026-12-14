@@ -21,63 +21,6 @@ export function readOptionalThresholdInput(input) {
   return Number.isFinite(value) && value >= 0 ? value : Number.NaN;
 }
 
-/**
- * Read and validate the editable alert settings without reading or writing storage.
- * Both saving and previewing use this path so unsaved edits receive identical
- * validation and normalization. The caller owns UI feedback and input focus.
- *
- * @param {Object} inputs number inputs for the three thresholds and cooldown
- * @returns {{preferences: Object|null, error: {input: Object, message: string}|null}}
- */
-export function readAlertSettingsInputs(inputs = {}) {
-  const minimumHashrateKhS = readOptionalThresholdInput(inputs.minimumHashrateKhS);
-  const minimumMiners = readOptionalThresholdInput(inputs.minimumMiners);
-  const maximumRejectedSharePercent = readOptionalThresholdInput(inputs.maximumRejectedSharePercent);
-  const cooldownSeconds = readOptionalThresholdInput(inputs.cooldown);
-
-  if (cooldownSeconds === null) {
-    return {
-      preferences: null,
-      error: { input: inputs.cooldown, message: "请输入冷却时间；0 表示不等待" },
-    };
-  }
-  if (minimumHashrateKhS !== null && Number.isNaN(minimumHashrateKhS)) {
-    return {
-      preferences: null,
-      error: { input: inputs.minimumHashrateKhS, message: "请输入有效的最低算力，且不能小于 0" },
-    };
-  }
-  if (minimumMiners !== null && (!Number.isInteger(minimumMiners) || minimumMiners < 0)) {
-    return {
-      preferences: null,
-      error: { input: inputs.minimumMiners, message: "最低矿工数必须是非负整数" },
-    };
-  }
-  if (Number.isNaN(maximumRejectedSharePercent)
-      || (maximumRejectedSharePercent !== null && maximumRejectedSharePercent > 100)) {
-    return {
-      preferences: null,
-      error: { input: inputs.maximumRejectedSharePercent, message: "拒绝份额比例必须在 0 到 100 之间" },
-    };
-  }
-  if (!Number.isInteger(cooldownSeconds) || cooldownSeconds < 0 || cooldownSeconds > 86400) {
-    return {
-      preferences: null,
-      error: { input: inputs.cooldown, message: "冷却时间必须是 0 到 86400 的整数秒" },
-    };
-  }
-
-  return {
-    preferences: {
-      minimumHashrateKhS,
-      minimumMiners,
-      maximumRejectedSharePercent,
-      cooldownMs: cooldownSeconds * 1000,
-    },
-    error: null,
-  };
-}
-
 function resolveStorage(storageRef) {
   if (storageRef !== undefined) return storageRef;
   try {
