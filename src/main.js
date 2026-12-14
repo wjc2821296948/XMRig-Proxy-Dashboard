@@ -99,11 +99,12 @@ const CHART_SERIES_KEY = "chartSeriesVisibility";
 const CHART_TIME_RANGE_KEY = "chartTimeRange";
 let chartSeriesVisibility = [true, true, true, true, true, true]; // 10s, 1m, 15m, 1h, 12h, 24h
 let chartTimeRangeMs = 3600000; // default 1h
+// Time range options aligned with actual session sample capacity (max 30 samples).
+// Removed 7d option: it implies a week of history that this session-local store cannot provide.
 const TIME_RANGE_OPTIONS = [
   { value: 3600000, label: "1h" },
   { value: 21600000, label: "6h" },
   { value: 86400000, label: "24h" },
-  { value: 604800000, label: "7d" },
 ];
 const SERIES_LABELS = ["10s", "1m", "15m", "1h", "12h", "24h"];
 
@@ -864,7 +865,20 @@ function renderSessionHashrateTrend(samples, visibleSeries = [true, true, true, 
   const width = 840;
   const height = 170;
   const padding = 34;
-  const maxHashrate = Math.max(...filteredSamples.map(sample => sample.hashrate), 1);
+
+  // Compute max across ALL visible series values, not just primary hashrate
+  const allVisibleValues = [];
+  filteredSamples.forEach(sample => {
+    SERIES_LABELS.forEach((_, seriesIndex) => {
+      if (visibleSeries[seriesIndex]) {
+        const hr = (sample.hashrates && sample.hashrates[seriesIndex] != null)
+          ? sample.hashrates[seriesIndex]
+          : (seriesIndex === 0 ? sample.hashrate : 0);
+        if (Number.isFinite(hr) && hr >= 0) allVisibleValues.push(hr);
+      }
+    });
+  });
+  const maxHashrate = Math.max(...allVisibleValues, 1);
 
   // Compute x positions shared across all series
   const xPositions = filteredSamples.map((_, index) =>
@@ -893,12 +907,24 @@ function renderSessionHashrateTrend(samples, visibleSeries = [true, true, true, 
     return { line, area };
   });
 
-  // Build points for circles (based on primary hashrate for tooltips)
-  const points = filteredSamples.map((sample, index) => ({
-    ...sample,
-    x: xPositions[index],
-    y: height - padding - (sample.hashrate / maxHashrate) * (height - padding * 2),
-  }));
+  // Build points for circles — one per visible series per sample
+  const points = [];
+  filteredSamples.forEach((sample, sampleIndex) => {
+    SERIES_LABELS.forEach((_, seriesIndex) => {
+      if (!visibleSeries[seriesIndex]) return;
+      const hr = (sample.hashrates && sample.hashrates[seriesIndex] != null)
+        ? sample.hashrates[seriesIndex]
+        : (seriesIndex === 0 ? sample.hashrate : 0);
+      if (!Number.isFinite(hr) || hr < 0) return;
+      points.push({
+        ...sample,
+        seriesIndex,
+        x: xPositions[sampleIndex],
+        y: height - padding - (hr / maxHashrate) * (height - padding * 2),
+        displayHashrate: hr,
+      });
+    });
+  });
 
   const chartColors = [
     "var(--chart-blue)",
@@ -924,19 +950,24 @@ function renderSessionHashrateTrend(samples, visibleSeries = [true, true, true, 
         <line x1="${padding}" y1="${height / 2}" x2="${width - padding}" y2="${height / 2}"/>
         <line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}"/>
       </g>
-      <!-- Area under curve (only if at least one series visible) -->
-      ${visibleSeries.some(v => v) ? `<path class="history-chart-area" d="${seriesPaths[0].area}"/>` : ''}
+      <!-- Area under curve (only for the first visible series) -->
+      ${visibleSeries.some(v => v) ? (() => {
+        const firstVisibleIndex = visibleSeries.findIndex(v => v);
+        return firstVisibleIndex >= 0 ? `<path class="history-chart-area" d="${seriesPaths[firstVisibleIndex].area}"/>` : '';
+      })() : ''}
       <!-- Line segments with different colors (only visible series) -->
       ${visibleSeries.map((vis, i) => vis ? `
         <path class="history-chart-line" d="${seriesPaths[i].line}" stroke="${chartColors[i]}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${i === 3 ? '8,4' : 'none'}"/>
       ` : '').join('')}
-      <!-- Data points with individual colors -->
+      <!-- Data points with individual colors per visible series -->
       ${points.map((point, index) => `
         <circle class="history-chart-point" cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}"
                 r="${index === points.length - 1 ? 4.5 : 2.8}"
-                data-timestamp="${point.timestamp}" data-hashrate="${point.hashrate}"
+                fill="${chartColors[point.seriesIndex]}"
+                data-timestamp="${point.timestamp}" data-hashrate="${point.displayHashrate}"
+                data-series-index="${point.seriesIndex}"
                 data-miners="${point.miners ?? ''}" data-workers="${point.workers ?? ''}">
-          <title>${escapeHtml(formatHashrate(point.hashrate))} · ${escapeHtml(new Date(point.timestamp).toLocaleTimeString())}</title>
+          <title>${escapeHtml(SERIES_LABELS[point.seriesIndex])}: ${escapeHtml(formatHashrate(point.displayHashrate))} · ${escapeHtml(new Date(point.timestamp).toLocaleTimeString())}</title>
         </circle>
       `).join("")}
       <text class="history-axis-label" x="${padding}" y="${height - 5}">较早</text>

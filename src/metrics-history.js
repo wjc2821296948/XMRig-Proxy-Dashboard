@@ -96,5 +96,5 @@ export function getSamplesInRange(rangeMs) {
   const cutoff = Date.now() - rangeMs;
   return samples
     .filter(sample => sample.timestamp >= cutoff)
-    .map(sample => ({ ...sample }));
+    .map(cloneSample);
 }

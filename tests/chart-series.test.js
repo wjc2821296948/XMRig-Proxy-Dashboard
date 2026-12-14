@@ -152,11 +152,13 @@ test("renderSessionHashrateTrend filters samples by time range", t => {
   const svg1h = runInContext(`chartApi.renderSessionHashrateTrend(${JSON.stringify(samples)}, [true,true,true,true,true,true], 3600000)`, ctx);
   // 6h range -> all three
   const svg6h = runInContext(`chartApi.renderSessionHashrateTrend(${JSON.stringify(samples)}, [true,true,true,true,true,true], 21600000)`, ctx);
-  // Count circle points
+  // Count circle points — each visible series gets one point per sample
+  // Samples have hashrates [value,0,0,0,0,0], so only series 0 has non-zero values,
+  // but all 6 series are visible and should render points (including zero values)
   const circles1h = (svg1h.match(/class="history-chart-point"/g) || []).length;
   const circles6h = (svg6h.match(/class="history-chart-point"/g) || []).length;
-  assert.equal(circles1h, 2);
-  assert.equal(circles6h, 3);
+  assert.equal(circles1h, 12); // 6 series × 2 samples in 1h range
+  assert.equal(circles6h, 18); // 6 series × 3 samples in 6h range
 });
 
 test("saveChartSeriesVisibility persists toggles", t => {
