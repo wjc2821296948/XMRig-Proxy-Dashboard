@@ -9,6 +9,33 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const main = readFileSync(join(root, "src/main.js"), "utf8").replace(/\r\n/g, "\n");
 const css = readFileSync(join(root, "styles.css"), "utf8");
 
+test("main imports every alert helper used by live updates and the settings modal", () => {
+  const requiredImports = {
+    "alert-preferences": [
+      "loadAlertSettings",
+      "readOptionalThresholdInput",
+      "saveAlertSettings",
+      "alertCooldownSeconds",
+    ],
+    "alert-rules": ["transitionAlertState"],
+    "alert-notifications": [
+      "getBrowserNotificationPermission",
+      "requestBrowserNotificationPermission",
+      "sendAlertNotification",
+    ],
+  };
+
+  for (const [moduleName, names] of Object.entries(requiredImports)) {
+    const importMatch = main.match(
+      new RegExp(`import\\s*\\{([^}]+)\\}\\s*from\\s*"\\./${moduleName}\\.js";`),
+    );
+    assert.ok(importMatch, `missing import from ${moduleName}.js`);
+    for (const name of names) {
+      assert.match(importMatch[1], new RegExp(`\\b${name}\\b`), `missing imported binding ${name}`);
+    }
+  }
+});
+
 test("settings modal exposes all local alert thresholds and cooldown controls", () => {
   for (const id of ["sAlertHashrate", "sAlertMiners", "sAlertRejected", "sAlertCooldown", "saveAlertSettings"]) {
     assert.match(main, new RegExp(`id="${id}"`));
