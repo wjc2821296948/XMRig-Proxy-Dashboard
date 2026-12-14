@@ -918,6 +918,7 @@ function renderSessionHashrateTrend(samples, visibleSeries = [true, true, true, 
       if (!Number.isFinite(hr) || hr < 0) return;
       points.push({
         ...sample,
+        sampleIndex,
         seriesIndex,
         x: xPositions[sampleIndex],
         y: height - padding - (hr / maxHashrate) * (height - padding * 2),
@@ -937,7 +938,7 @@ function renderSessionHashrateTrend(samples, visibleSeries = [true, true, true, 
 
   return `
     <svg class="session-hashrate-trend" viewBox="0 0 ${width} ${height}" role="img"
-         aria-label="最近 ${points.length} 次成功刷新的算力趋势">
+         aria-label="最近 ${filteredSamples.length} 次成功刷新的算力趋势">
       <title>最近算力趋势（当前配置、本次页面会话）</title>
       <defs>
         <linearGradient id="sessionHashrateFill" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -966,6 +967,7 @@ function renderSessionHashrateTrend(samples, visibleSeries = [true, true, true, 
                 fill="${chartColors[point.seriesIndex]}"
                 data-timestamp="${point.timestamp}" data-hashrate="${point.displayHashrate}"
                 data-series-index="${point.seriesIndex}"
+                data-sample-index="${point.sampleIndex}"
                 data-miners="${point.miners ?? ''}" data-workers="${point.workers ?? ''}">
           <title>${escapeHtml(SERIES_LABELS[point.seriesIndex])}: ${escapeHtml(formatHashrate(point.displayHashrate))} · ${escapeHtml(new Date(point.timestamp).toLocaleTimeString())}</title>
         </circle>
@@ -1118,11 +1120,28 @@ function initHistoryChartControls() {
 
 /**
  * Re-render only the session history chart without a full dashboard refresh.
+ * If uPlot is currently enabled, dispose it first and switch back to lightweight SVG mode.
  */
 function rerenderHistoryChart() {
   const historySamples = getAllSamples();
   const container = document.getElementById("sessionHistoryChart");
+  const button = document.getElementById("toggleAdvancedHistoryChart");
+  const status = document.getElementById("sessionHistoryChartStatus");
   if (!container) return;
+
+  // If uPlot is enabled, dispose it and switch to lightweight SVG mode
+  if (advancedHistoryChartEnabled) {
+    advancedHistoryChartEnabled = false;
+    disposeAdvancedHistoryChart();
+    if (button) {
+      button.textContent = "启用交互式图表";
+      button.setAttribute("aria-pressed", "false");
+    }
+    if (status) {
+      status.textContent = "当前使用轻量 SVG 图表。";
+    }
+  }
+
   container.innerHTML = renderSessionHashrateTrend(historySamples, chartSeriesVisibility, chartTimeRangeMs);
 }
 

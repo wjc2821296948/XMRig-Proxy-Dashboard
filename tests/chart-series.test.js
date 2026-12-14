@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { createContext, runInContext } from "node:vm";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const mainSource = readFileSync(join(root, "src/main.js"), "utf8");
+const read = relativePath => readFileSync(join(root, relativePath), "utf8");
+const mainSource = read("src/main.js");
 
 // Extract chart-related constants and functions from main.js
 const chartStart = mainSource.indexOf("const CHART_SERIES_KEY = \"chartSeriesVisibility\";");
@@ -181,4 +182,51 @@ test("direct state mutation reflects in getters", t => {
   runInContext("chartSeriesVisibility[1] = false; chartTimeRangeMs = 86400000;", ctx);
   assert.strictEqual(JSON.stringify(ctx.chartApi.getSeries()), JSON.stringify([true, false, true, true, true, true]));
   assert.strictEqual(ctx.chartApi.getTimeRange(), 86400000);
+});
+
+test("rerenderHistoryChart disposes uPlot and updates button/status when filters change", () => {
+  const main = read("src/main.js");
+  const rerenderStart = main.indexOf("function rerenderHistoryChart()");
+  const rerenderEnd = main.indexOf("/* ==========================================================================", rerenderStart);
+  assert.notEqual(rerenderStart, -1);
+  assert.notEqual(rerenderEnd, -1);
+  const rerenderBody = main.slice(rerenderStart, rerenderEnd);
+
+  // Must dispose uPlot when enabled
+  assert.match(rerenderBody, /if \(advancedHistoryChartEnabled\)/);
+  assert.match(rerenderBody, /advancedHistoryChartEnabled = false/);
+  assert.match(rerenderBody, /disposeAdvancedHistoryChart\(\)/);
+
+  // Must update button text and aria-pressed
+  assert.match(rerenderBody, /button\.textContent = "启用交互式图表"/);
+  assert.match(rerenderBody, /button\.setAttribute\("aria-pressed", "false"\)/);
+
+  // Must update status text
+  assert.match(rerenderBody, /status\.textContent = "当前使用轻量 SVG 图表。"/);
+});
+
+test("history chart markers include data-sample-index for keyboard shortcut compatibility", () => {
+  const main = read("src/main.js");
+  const renderStart = main.indexOf("function renderSessionHashrateTrend");
+  const renderEnd = main.indexOf("/* ==========================================================================", renderStart);
+  assert.notEqual(renderStart, -1);
+  assert.notEqual(renderEnd, -1);
+  const renderBody = main.slice(renderStart, renderEnd);
+
+  // Markers must include sampleIndex for #247 keyboard shortcut highlighting
+  assert.match(renderBody, /sampleIndex,/);
+  assert.match(renderBody, /data-sample-index="\$\{point\.sampleIndex\}"/);
+});
+
+test("SVG aria-label uses filteredSamples.length not points.length", () => {
+  const main = read("src/main.js");
+  const renderStart = main.indexOf("function renderSessionHashrateTrend");
+  const renderEnd = main.indexOf("/* ==========================================================================", renderStart);
+  assert.notEqual(renderStart, -1);
+  assert.notEqual(renderEnd, -1);
+  const renderBody = main.slice(renderStart, renderEnd);
+
+  // aria-label must use filteredSamples.length (actual sample count, not marker count)
+  assert.match(renderBody, /aria-label="最近 \$\{filteredSamples\.length\} 次成功刷新的算力趋势"/);
+  assert.doesNotMatch(renderBody, /aria-label="最近 \$\{points\.length\} 次成功刷新的算力趋势"/);
 });
