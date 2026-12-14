@@ -85,7 +85,6 @@ let fetchAbortController = null;
 let latestSummaryData = null;
 let cleanupVisibilityRefresh = null;
 let cleanupManualRefresh = null;
-let cleanupKeyboardShortcuts = null;
 let connectPending = false;
 let advancedHistoryChartEnabled = false;
 let advancedHistoryChartModulePromise = null;
@@ -313,7 +312,6 @@ function showHelp() {
               <tr><td class="key">Esc</td><td>关闭弹窗/选择器</td><td class="group">导航</td></tr>
               <tr><td class="key">Ctrl/Cmd + ,</td><td>打开设置</td><td class="group">导航</td></tr>
               <tr><td class="key">T</td><td>切换深/浅主题</td><td class="group">视图</td></tr>
-              <tr><td class="key">1-6</td><td>高亮会话趋势采样点</td><td class="group">数据</td></tr>
             </tbody>
           </table>
         </div>
@@ -328,32 +326,10 @@ function showHelp() {
 
   overlay.querySelector(".modal-close").addEventListener("click", () => closeModal(overlay));
   overlay.addEventListener("click", e => { if (e.target === overlay) closeModal(overlay); });
-  const escHandler = e => { if (e.key === "Escape" && overlay.parentNode) closeModal(overlay); };
-  document.addEventListener("keydown", escHandler);
-  overlay._escHandler = escHandler;
 }
 
 /**
- * Highlight a specific session-hashrate-trend data point in the history chart.
- * @param {number} index - 0-based session sample index selected by keys 1-6
- */
-function highlightChartSeries(index) {
-  const points = document.querySelectorAll(".session-hashrate-trend .history-chart-point");
-  if (!points.length) return;
-
-  // Remove existing highlights
-  points.forEach((point, i) => {
-    point.classList.toggle("highlighted", i === index);
-  });
-
-  // Identify the selected session sample rather than calling it a time window.
-  if (index >= 0 && index < points.length) {
-    showToast(`高亮: 会话采样点 ${index + 1}`, "info", 1500);
-  }
-}
-
-/**
- * Close all modals and pickers (for Esc key).
+ * Close all modals and pickers (for Escape key).
  */
 function closeAllModals() {
   closeModePicker();
@@ -2142,13 +2118,12 @@ async function init() {
   }
 
   // Register global keyboard shortcuts
-  cleanupKeyboardShortcuts?.();
-  cleanupKeyboardShortcuts = registerKeyboardShortcuts({
+  registerKeyboardShortcuts({
     showHelp,
+    refresh: fetchAndRender,
     closeModals: closeAllModals,
     openSettings: openSettingsModal,
     toggleTheme,
-    highlightChartSeries,
   });
 
   // Background tabs throttle timers, so refresh immediately when the user

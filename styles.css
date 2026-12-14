@@ -1762,13 +1762,6 @@ body.has-custom-background {
   .header-actions .locale-selector { width: 100%; max-width: none; }
 }
 
-/* Keyboard-selected point in the lightweight session trend. */
-.session-hashrate-trend .history-chart-point.highlighted {
-  fill: var(--accent-yellow);
-  stroke: var(--accent-copper);
-  stroke-width: 3;
-}
-
 /* Shortcuts help modal table */
 .shortcuts-table {
   width: 100%;

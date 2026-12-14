@@ -1,42 +1,54 @@
-/** Keyboard shortcuts for the dashboard's existing controls and views. */
-const isEditableTarget = target => {
-  if (!(target instanceof Element)) return false;
-  return Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]'));
-};
+/**
+ * Keyboard shortcuts module.
+ * Registers global hotkeys and exposes a compatibility export for the legacy manual refresh helper.
+ */
+
+/**
+ * Determines whether a keydown event originated inside an editable element.
+ * Uses `Element.closest()` so it works for nested inputs, textareas, selects,
+ * contenteditable regions, and role="textbox" elements without relying on
+ * a specific `Element` constructor (important for cross-realm test mocks).
+ *
+ * @param {EventTarget|null} target
+ * @returns {boolean}
+ */
+export function isEditableTarget(target) {
+  if (!target || typeof target.closest !== "function") return false;
+  return Boolean(
+    target.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]'
+    )
+  );
+}
 
 /**
  * Register global keyboard shortcuts.
  *
  * @param {Object} actions - Callback object with the following optional methods:
  *   - showHelp()           → triggered by '?' or 'Shift+/'
- *   - closeModals()        → triggered by unmodified 'Esc'
+ *   - refresh()            → triggered by 'R'
+ *   - closeModals()        → triggered by 'Escape'
  *   - openSettings()       → triggered by 'Ctrl/Cmd+,'
  *   - toggleTheme()        → triggered by 'T'
- *   - highlightChartSeries(index) → triggered by '1'-'6' (0-indexed)
- *
- * 'R' deliberately activates the existing manual refresh button so its
- * connection, view-mode, busy-state, and polling lifecycle guards stay intact.
- *
+ * @param {Document} [documentRef=document] - Document to attach the listener to (useful for testing).
  * @returns {Function} cleanup function that removes the event listener
  */
-export function registerKeyboardShortcuts(actions = {}) {
+export function registerKeyboardShortcuts(actions = {}, documentRef = document) {
   const {
     showHelp,
+    refresh,
     closeModals,
     openSettings,
     toggleTheme,
-    highlightChartSeries,
   } = actions;
-  const documentRef = document;
 
-  const handler = event => {
-    // Never replace text editing, key auto-repeat, or another handler's event.
+  const handler = (event) => {
+    // Skip if default was prevented, key is repeating, or we're in an editable field
     if (event.defaultPrevented || event.repeat || isEditableTarget(event.target)) return;
 
-    const key = event.key;
+    const key = event.key || "";
     const ctrlOrMeta = event.ctrlKey || event.metaKey;
     const shift = event.shiftKey;
-    const unmodified = !ctrlOrMeta && !shift && !event.altKey;
 
     // '?' or 'Shift+/' → show help
     if ((key === "?" || (key === "/" && shift)) && !ctrlOrMeta && !event.altKey) {
@@ -45,18 +57,14 @@ export function registerKeyboardShortcuts(actions = {}) {
       return;
     }
 
-    // 'R' → the dashboard's existing manual refresh control
-    if (key.toLowerCase() === "r" && unmodified) {
-      const refreshButton = documentRef.getElementById("refreshDashboardButton");
-      if (!refreshButton || refreshButton.disabled) return;
-      event.preventDefault();
-      refreshButton.click();
+    // 'R' → manual refresh
+    if (key.toLowerCase() === "r" && !ctrlOrMeta && !shift && !event.altKey) {
+      if (refresh) refresh();
       return;
     }
 
-    // Unmodified 'Esc' → close modals/pickers; modified combinations belong to
-    // the browser or operating system and must remain untouched.
-    if (key === "Escape" && unmodified) {
+    // 'Escape' → close modals/pickers
+    if (key === "Escape") {
       if (closeModals) closeModals();
       return;
     }
@@ -69,18 +77,19 @@ export function registerKeyboardShortcuts(actions = {}) {
     }
 
     // 'T' → toggle theme
-    if (key.toLowerCase() === "t" && unmodified) {
+    if (key.toLowerCase() === "t" && !ctrlOrMeta && !shift && !event.altKey) {
       if (toggleTheme) toggleTheme();
       return;
-    }
-
-    // '1'-'6' → highlight chart points (0-indexed internally)
-    if (key >= "1" && key <= "6" && unmodified) {
-      const index = Number.parseInt(key, 10) - 1;
-      if (highlightChartSeries) highlightChartSeries(index);
     }
   };
 
   documentRef.addEventListener("keydown", handler);
   return () => documentRef.removeEventListener("keydown", handler);
 }
+
+/**
+ * Backward-compatible re-export of the real manual refresh helper.
+ * Consumers that previously imported `registerManualRefresh` from this module
+ * continue to receive the fully-featured implementation from `manual-refresh.js`.
+ */
+export { registerManualRefresh } from "./manual-refresh.js";
