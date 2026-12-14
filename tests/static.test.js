@@ -328,8 +328,8 @@ test("main delegates saved-connection startup to the behavior-tested bootstrap m
   const failurePath = reconnectProfile.slice(failureStart);
   assert.match(
     failurePath,
-    /^\} catch \(err\) \{\s*stopAutoRefresh\(\);/,
-    "every reconnect failure must stop polling before failure cleanup",
+    /^\} catch \(err\) \{\s*if \(generation !== reconnectGeneration\) return;\s*stopAutoRefresh\(\);/,
+    "every current reconnect failure must stop polling before failure cleanup",
   );
   assert.match(
     failurePath,

@@ -193,7 +193,7 @@ function normalizeProfile(profile) {
   if (typeof profile.name === "string"
       && (profile.name.length > MAX_PROFILE_NAME_LENGTH || /[\u0000-\u001F\u007F]/.test(profile.name))) return null;
   const id = typeof profile.id === "string" && profile.id.trim()
-      && !/[\u0000-\u001F\u007F]/.test(profile.id) ? profile.id.trim() : null;
+      && profile.id.trim() !== "__new__" && !/[\u0000-\u001F\u007F]/.test(profile.id) ? profile.id.trim() : null;
   if (!id) return null;
   const name = typeof profile.name === "string" && profile.name.trim() ? profile.name.trim() : "Proxy";
   const refreshInterval = Math.min(120, Math.max(1, Math.trunc(Number(profile.refreshInterval) || 10)));
@@ -856,7 +856,7 @@ function validateImportedProfiles(value) {
     const refreshInterval = profile.refreshInterval;
 
     if (typeof id !== "string" || id !== id.trim() || !id
-        || id.length > 128 || /[\u0000-\u001F\u007F]/.test(id)) {
+        || id === "__new__" || id.length > 128 || /[\u0000-\u001F\u007F]/.test(id)) {
       throw new ProfileBundleValidationError("第 " + number + " 个配置的 ID 无效");
     }
     if (seen.has(id)) throw new ProfileBundleValidationError("导入文件包含重复的配置 ID");

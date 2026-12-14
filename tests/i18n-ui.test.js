@@ -22,6 +22,19 @@ test("translates dynamic dashboard labels while preserving their values", () => 
   assert.equal(translateUiText("  连接失败: Network error Network error  ", "en"), "  Connection failed: Network error Network error  ");
 });
 
+test("translates Header proxy controls and their dynamic feedback", () => {
+  const cases = [
+    ["切换 Proxy", "Switch Proxy"],
+    ["自动刷新间隔", "Auto-refresh interval"],
+    ["刷新间隔已更新为 60 秒", "Refresh interval updated to 60 seconds"],
+    ["无法连接到 Proxy A：认证失败，请检查 Token", "Could not connect to Proxy A: authentication failed; check the token"],
+    ["无法连接到 Proxy A：network offline；请检查配置后重试", "Could not connect to Proxy A: network offline; check the settings and try again"],
+  ];
+  for (const [source, expected] of cases) {
+    assert.equal(translateUiText(source, "en"), expected, source);
+  }
+});
+
 test("unknown and non-string values remain unchanged", () => {
   assert.equal(translateUiText("a user-defined profile name", "en"), "a user-defined profile name");
   assert.equal(translateUiText(42, "en"), 42);

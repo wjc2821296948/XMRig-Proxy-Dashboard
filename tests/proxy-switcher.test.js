@@ -61,8 +61,12 @@ class FakeSelect {
 
 function deferred() {
   let resolvePromise;
-  const promise = new Promise(resolve => { resolvePromise = resolve; });
-  return { promise, resolve: resolvePromise };
+  let rejectPromise;
+  const promise = new Promise((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
+  });
+  return { promise, resolve: resolvePromise, reject: rejectPromise };
 }
 
 function createHeaderHarness({
@@ -92,11 +96,13 @@ function createHeaderHarness({
     loadProfiles: () => currentProfiles.map(profile => ({ ...profile })),
     loadActiveProfileId: () => currentActiveId,
     getActiveProfile: () => currentProfiles.find(profile => profile.id === currentActiveId) || null,
+    getConfig: () => Object.keys(currentLiveConfig).length > 0 ? { ...currentLiveConfig } : null,
     setActiveProfile(id) {
       events.push(`activate:${id}`);
       const profile = currentProfiles.find(item => item.id === id);
       if (!profile) return null;
       currentActiveId = id;
+      currentLiveConfig = { ...profile };
       return { ...profile };
     },
     saveProfile(profile, options) {
@@ -140,15 +146,16 @@ function createHeaderHarness({
   };
 }
 
-function loadReconnect({ request, events, toasts, forms, disconnects }) {
+function loadReconnect({ request, events, toasts, forms, disconnects, probeWriteAccess, renderDashboard }) {
   const start = mainSource.indexOf("async function reconnectProfile(profile, overlay = null) {");
   const end = mainSource.indexOf("\nfunction profileRowHtml(", start);
   assert.ok(start >= 0 && end > start, "shared reconnectProfile must be extractable");
   const context = {
     els: { dashboard: {} },
     statusTracker: {},
+    reconnectGeneration: 0,
     request,
-    probeWriteAccess: async () => { events.push("probe"); return "restricted"; },
+    probeWriteAccess: probeWriteAccess || (async () => { events.push("probe"); return "restricted"; }),
     disposeAdvancedHistoryChart: () => { events.push("dispose"); },
     stopAutoRefresh: () => { events.push("stop"); },
     closeModal: () => { events.push("close"); },
@@ -156,7 +163,7 @@ function loadReconnect({ request, events, toasts, forms, disconnects }) {
     showToast: (message, type) => { toasts.push({ message, type }); },
     renderSkeleton: () => { events.push("skeleton"); },
     resetStatusTracker: () => { events.push("reset-status"); },
-    renderDashboard: data => { events.push(`render:${data.worker_id}`); },
+    renderDashboard: renderDashboard || (data => { events.push(`render:${data.worker_id}`); }),
     applyProbeResult: () => { events.push("probe-result"); },
     setRibbonConnectState: state => { events.push(`ribbon:${state}`); },
     syncModePickerAltRow: () => { events.push("sync-mode"); },
@@ -180,6 +187,23 @@ function createReconnectHarness(error = null) {
   };
   const reconnectProfile = loadReconnect({ request, events, toasts, forms, disconnects });
   return { reconnectProfile, events, toasts, forms, disconnects };
+}
+
+function createOverlappingReconnectHarness() {
+  const events = [];
+  const toasts = [];
+  const forms = [];
+  const disconnects = [];
+  const summaries = [deferred(), deferred()];
+  let requestIndex = 0;
+  const request = () => {
+    events.push("request");
+    return summaries[requestIndex++].promise;
+  };
+  const reconnectProfile = loadReconnect({ request, events, toasts, forms, disconnects });
+  const stale = reconnectProfile(profileB);
+  const current = reconnectProfile(profileA);
+  return { summaries, stale, current, events, toasts, forms, disconnects };
 }
 
 const profileA = {
@@ -315,6 +339,23 @@ test("Header refresh selector does not activate same-ID imported credentials", a
   assert.equal(harness.profiles[0].refreshInterval, 60);
 });
 
+test("Header refresh selector displays and updates the live interval after a same-ID import", async () => {
+  const imported = { ...profileA, refreshInterval: 30 };
+  const harness = createHeaderHarness({
+    profiles: [imported],
+    activeId: "a",
+    liveConfig: { ...profileA, refreshInterval: 10 },
+  });
+
+  assert.equal(harness.refreshInterval.value, "10", "the selector must reflect actual polling");
+  harness.refreshInterval.value = "30";
+  await harness.refreshInterval.dispatch("change");
+
+  assert.deepEqual(harness.events, ["save:30", "stop", "start"]);
+  assert.equal(harness.getLiveConfig().refreshInterval, 30);
+  assert.equal(harness.refreshInterval.value, "30");
+});
+
 test("Header refresh selector restores saved state when persistence fails", async () => {
   const harness = createHeaderHarness({
     profiles: [profileA],
@@ -385,6 +426,89 @@ test("successful reconnect closes an optional overlay and restarts polling", asy
   assert.equal(harness.forms.length, 0);
   assert.equal(harness.disconnects.length, 0);
   assert.equal(harness.toasts.at(-1).message, "已切换到 Proxy B");
+});
+
+test("stale reconnect success cannot overwrite a newer profile dashboard", async () => {
+  const harness = createOverlappingReconnectHarness();
+  harness.summaries[1].resolve({ worker_id: "current-proxy" });
+  await harness.current;
+  harness.summaries[0].resolve({ worker_id: "stale-proxy" });
+  await harness.stale;
+
+  assert.deepEqual(
+    harness.events.filter(event => event.startsWith("render:")),
+    ["render:current-proxy"],
+  );
+  assert.equal(harness.events.filter(event => event === "start").length, 1);
+  assert.equal(harness.forms.length, 0);
+  assert.equal(harness.toasts.at(-1).message, "已切换到 Proxy A");
+});
+
+test("stale reconnect authentication failure cannot clear a newer live connection", async () => {
+  const harness = createOverlappingReconnectHarness();
+  harness.summaries[1].resolve({ worker_id: "current-proxy" });
+  await harness.current;
+  harness.summaries[0].reject(Object.assign(new Error("stale unauthorized"), { status: 401 }));
+  await harness.stale;
+
+  assert.equal(harness.events.includes("clear-config"), false);
+  assert.equal(harness.forms.length, 0);
+  assert.equal(harness.disconnects.length, 0);
+  assert.deepEqual(
+    harness.events.filter(event => event.startsWith("render:")),
+    ["render:current-proxy"],
+  );
+  assert.equal(harness.events.filter(event => event === "start").length, 1);
+  assert.equal(harness.toasts.at(-1).message, "已切换到 Proxy A");
+});
+
+test("stale reconnect probe cannot restart polling or overwrite newer success state", async () => {
+  const events = [];
+  const toasts = [];
+  const forms = [];
+  const disconnects = [];
+  const summaries = [deferred(), deferred()];
+  const probes = [deferred(), deferred()];
+  const probeStarted = [deferred(), deferred()];
+  const staleRendered = deferred();
+  let requestIndex = 0;
+  let probeIndex = 0;
+  const request = () => {
+    events.push("request");
+    return summaries[requestIndex++].promise;
+  };
+  const probeWriteAccess = () => {
+    const index = probeIndex++;
+    events.push("probe");
+    probeStarted[index].resolve();
+    return probes[index].promise;
+  };
+  const renderDashboard = data => {
+    events.push(`render:${data.worker_id}`);
+    if (data.worker_id === "stale-proxy") staleRendered.resolve();
+  };
+  const reconnectProfile = loadReconnect({
+    request, events, toasts, forms, disconnects, probeWriteAccess, renderDashboard,
+  });
+
+  const stale = reconnectProfile(profileB);
+  summaries[0].resolve({ worker_id: "stale-proxy" });
+  await staleRendered.promise;
+  const current = reconnectProfile(profileA);
+  summaries[1].resolve({ worker_id: "current-proxy" });
+  await probeStarted[1].promise;
+  probes[1].resolve("restricted");
+  await current;
+  probes[0].resolve("unrestricted");
+  await stale;
+
+  assert.deepEqual(
+    events.filter(event => event.startsWith("render:")),
+    ["render:stale-proxy", "render:current-proxy"],
+  );
+  assert.equal(events.filter(event => event === "probe-result").length, 1);
+  assert.equal(events.filter(event => event === "start").length, 1);
+  assert.equal(toasts.at(-1).message, "已切换到 Proxy A");
 });
 
 test("compact header selectors have responsive focusable styling", () => {

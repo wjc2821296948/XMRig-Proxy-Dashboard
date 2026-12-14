@@ -92,6 +92,7 @@ let advancedHistoryChartMountController = null;
 let advancedHistoryChartRenderId = 0;
 let alertTransitionState = {};
 let alertStateProfileId = null;
+let reconnectGeneration = 0;
 const statusTracker = createStatusTracker();
 
 function disposeAdvancedHistoryChart() {
@@ -660,13 +661,13 @@ function populateProxySwitcher() {
   select.value = activeId || "";
 }
 
-/** Sync the refresh-interval selector with the active profile's saved value. */
+/** Sync the refresh-interval selector with the live connection's polling value. */
 function syncRefreshIntervalSelector() {
   const select = els.refreshInterval;
   if (!select) return;
   const activeProfile = getActiveProfile();
   select.disabled = !activeProfile;
-  const value = activeProfile?.refreshInterval ?? 10;
+  const value = getConfig()?.refreshInterval ?? activeProfile?.refreshInterval ?? 10;
 
   // Represent custom values allowed by the settings editor without accumulating options.
   select.querySelectorAll("option[data-custom]").forEach(option => option.remove());
@@ -736,7 +737,8 @@ function initializeHeaderControls() {
       showToast("刷新间隔必须在 1-120 秒之间", "error");
       return;
     }
-    if (refreshInterval === activeProfile.refreshInterval) return;
+    const liveRefreshInterval = getConfig()?.refreshInterval ?? activeProfile.refreshInterval;
+    if (refreshInterval === liveRefreshInterval) return;
 
     const savedProfile = saveProfile(
       { ...activeProfile, refreshInterval },
@@ -1322,6 +1324,7 @@ function initChartTooltips() {
  * profile. Shared by the settings dialog and the header Proxy switcher.
  */
 async function reconnectProfile(profile, overlay = null) {
+  const generation = ++reconnectGeneration;
   // Stop old work before issuing requests with the newly selected credentials.
   disposeAdvancedHistoryChart();
   stopAutoRefresh();
@@ -1334,13 +1337,17 @@ async function reconnectProfile(profile, overlay = null) {
     const summaryPromise = request("/1/summary");
     const probePromise = probeWriteAccess();
     const data = await summaryPromise;
+    if (generation !== reconnectGeneration) return;
     renderDashboard(data);
-    applyProbeResult(await probePromise, true);
+    const probeResult = await probePromise;
+    if (generation !== reconnectGeneration) return;
+    applyProbeResult(probeResult, true);
     setRibbonConnectState("connected");
     syncModePickerAltRow();
     startAutoRefresh();
     showToast("已切换到 " + profile.name, "success");
   } catch (err) {
+    if (generation !== reconnectGeneration) return;
     stopAutoRefresh();
     const authenticationFailed = err.status === 401 || err.status === 403;
     if (authenticationFailed) clearConfigWithWarning();

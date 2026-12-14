@@ -209,6 +209,7 @@ test("profiles can be created, updated, selected, and deleted without losing oth
     loadActiveProfileId,
     deleteProfile,
     getActiveProfile,
+    getConfig,
   } = await import("../src/storage.js");
 
   saveProfile({
@@ -235,6 +236,8 @@ test("profiles can be created, updated, selected, and deleted without losing oth
   assert.equal(selected.name, "Main");
   assert.equal(loadActiveProfileId(), "proxy-a");
   assert.equal(getActiveProfile().apiUrl, "https://main.example:8080");
+  assert.equal(getConfig().apiUrl, "https://main.example:8080");
+  assert.equal(getConfig().apiToken, "a", "selecting a profile must replace the remembered live config");
 
   const deleted = deleteProfile("proxy-a");
   assert.equal(deleted, true);
@@ -353,6 +356,21 @@ test("missing session token for a profile named constructor does not inherit Obj
 
   globalThis.sessionStorage.setItem("xmrig_proxy_session_tokens", "{}");
   assert.equal(loadProfiles()[0].apiToken, "");
+});
+
+test("reserved new-profile sentinel cannot be saved or imported as a profile ID", async () => {
+  const { saveProfile, parseProfilesImportJson } = await import("../src/storage.js");
+  const profile = {
+    id: "__new__", name: "Reserved", apiUrl: "https://reserved.example",
+    apiToken: "token", remember: true, refreshInterval: 10,
+  };
+
+  assert.equal(saveProfile(profile), null);
+  assert.throws(() => parseProfilesImportJson(JSON.stringify({
+    format: "xmrig-proxy-dashboard-profile-bundle",
+    version: 1,
+    profiles: [profile],
+  })), /ID 无效/);
 });
 
 test("special profile IDs remain ordinary own keys when tokens are removed", async () => {
