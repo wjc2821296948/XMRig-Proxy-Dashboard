@@ -195,7 +195,7 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
   }
 
   if (!data || !data.miners) {
-    return status("status-offline", "离线");
+    return status("status-offline", "离线", "无法获取矿工数据，API 可能不可用或返回格式异常");
   }
 
   const minerCount = asNumber(data.miners.now);
@@ -207,7 +207,10 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
   // Restart state is tied to Proxy process lifetime, not to a hypothetical
   // timestamp field that does not exist in the miners object.
   if (nowMs < tracker.restartUntil) {
-    return status("status-restarting", "重启中");
+    const restartDetail = minerCount === 0
+      ? "检测到 Proxy 进程重启（uptime 回退），正在等待矿工重新连接"
+      : `检测到 Proxy 进程重启（uptime 回退）；当前矿工数 ${minerCount}，重启提示剩余 ${Math.ceil((tracker.restartUntil - nowMs) / 1000)} 秒`;
+    return status("status-restarting", "重启中", restartDetail);
   }
 
   recordSample(tracker, data, nowMs);
@@ -226,7 +229,7 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
     uptime < tracker.cfg.coldStartWindowMs / 1000
   ) {
     tracker.zeroSince ??= nowMs;
-    return status("status-waiting", "等待中");
+    return status("status-waiting", "等待中", `Proxy 刚启动 ${Math.round(uptime)} 秒，暂无矿工连接`);
   }
 
   /*
@@ -238,17 +241,23 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
     const zeroAge = nowMs - tracker.zeroSince;
 
     if (zeroAge < tracker.cfg.zeroGraceMs) {
-      // Preserve the last known stable state through a short zero blip.
+      // Preserve the last known stable state through a short zero blip,
+      // but update the detail to reflect the current zero-miner grace period.
       if (tracker.lastStableStatus) {
-        return tracker.lastStableStatus;
+        const remainingSec = Math.round((tracker.cfg.zeroGraceMs - zeroAge) / 1000);
+        return status(
+          tracker.lastStableStatus.cls,
+          tracker.lastStableStatus.text,
+          `矿工数为 0，宽限期内（${remainingSec} 秒后判离线）`,
+        );
       }
 
-      return status("status-waiting", "等待中");
+      return status("status-waiting", "等待中", `矿工数为 0，宽限期内（${Math.round((tracker.cfg.zeroGraceMs - zeroAge) / 1000)} 秒后判离线）`);
     }
 
     tracker.recoveryCount = 0;
 
-    const offline = status("status-offline", "离线");
+    const offline = status("status-offline", "离线", `矿工数持续为 0 超过 ${tracker.cfg.zeroGraceMs / 1000} 秒`);
     tracker.lastStableStatus = offline;
     return offline;
   }
@@ -263,7 +272,7 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
 
     if (tracker.recoveryCount < tracker.cfg.recoverySamples) {
       // First healthy sample after an outage is still transitional.
-      return status("status-warning", "预警");
+      return status("status-warning", "预警", `矿工刚恢复连接（第 ${tracker.recoveryCount}/${tracker.cfg.recoverySamples} 次确认样本）`);
     }
   } else {
     tracker.recoveryCount = tracker.cfg.recoverySamples;
@@ -288,13 +297,31 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
     acceptanceRate < tracker.cfg.warningRatio;
 
   if (minerWarning || healthWarning) {
-    const warning = status("status-warning", "预警");
+    let detail = "";
+    if (minerWarning) {
+      detail = `当前矿工数 ${minerCount}，近期峰值 ${recentPeak}，低于 ${Math.round(tracker.cfg.warningRatio * 100)}% 阈值`;
+    }
+    if (healthWarning) {
+      const rejectionRatePct = ((1 - acceptanceRate) * 100).toFixed(1);
+      const thresholdPct = ((1 - tracker.cfg.warningRatio) * 100).toFixed(1);
+      detail = detail
+        ? `${detail}；拒绝率 ${rejectionRatePct}% > 阈值 ${thresholdPct}%`
+        : `拒绝率 ${rejectionRatePct}% > 阈值 ${thresholdPct}%`;
+    }
+    const warning = status("status-warning", "预警", detail);
     tracker.lastStableStatus = warning;
     tracker.recoveryCount = tracker.cfg.recoverySamples;
     return warning;
   }
 
-  const online = status("status-online", "在线");
+  const accepted = asNumber(data.results?.accepted);
+  const rejected = asNumber(data.results?.rejected);
+  const totalShares = accepted + rejected;
+  // No submitted shares yet means the acceptance rate is unknown, not 0%.
+  const shareDetail = totalShares > 0
+    ? `累计接受率 ${((accepted / totalShares) * 100).toFixed(2)}%`
+    : "暂无份额统计";
+  const online = status("status-online", "在线", `当前矿工数 ${minerCount}，${shareDetail}`);
   tracker.lastStableStatus = online;
   tracker.recoveryCount = tracker.cfg.recoverySamples;
   return online;
