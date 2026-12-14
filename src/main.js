@@ -641,10 +641,70 @@ function renderConnectForm(prefill = {}) {
   latestSummaryData = null;
   clearMetricHistory();
   const { apiUrl = "", apiToken = "", remember = true } = prefill;
-  els.dashboard.innerHTML = `
+
+  // Only a genuinely new connection needs setup guidance. Failed logins and
+  // saved configurations retain the compact form so the error stays visible.
+  const showOnboarding = !getConfig() && !Boolean(apiUrl || apiToken);
+  const onboardingPanelHtml = `
+    <section class="onboarding-panel" aria-labelledby="onboarding-title">
+      <h3 id="onboarding-title" class="onboarding-title">快速开始</h3>
+      <ol class="onboarding-steps">
+        <li>
+          <span class="onboarding-step-number" aria-hidden="true"></span>
+          <div class="onboarding-step-content">
+            <strong>步骤 1：</strong>当前上游 XMRig Proxy 的 <code>config.json</code> 使用 <code>http</code> 节点：
+            <pre class="onboarding-code"><code>{
+  "http": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 8080,
+    "access-token": "your-secure-token-here",
+    "restricted": true
+  }
+}</code></pre>
+            将 Token 替换为强随机值；绑定 <code>0.0.0.0</code> 会监听所有网卡，请用防火墙限制为可信来源。
+          </div>
+        </li>
+        <li>
+          <span class="onboarding-step-number" aria-hidden="true"></span>
+          <div class="onboarding-step-content">
+            <strong>步骤 2：</strong>保持 <code>restricted: true</code>（默认只读模式），本面板仅需读取 <code>GET /1/summary</code>。
+          </div>
+        </li>
+        <li>
+          <span class="onboarding-step-number" aria-hidden="true"></span>
+          <div class="onboarding-step-content">
+            <strong>步骤 3：</strong>按部署方式处理 CORS：当前上游 Proxy 直连响应已包含跨域头；若经反向代理，保留 <code>Access-Control-Allow-Origin</code>，支持 <code>OPTIONS</code> 预检及 <code>Authorization</code> 请求头，或将面板与 <code>/1/summary</code> 部署为同一 HTTPS 源。
+          </div>
+        </li>
+        <li>
+          <span class="onboarding-step-number" aria-hidden="true"></span>
+          <div class="onboarding-step-content">
+            <strong>步骤 4：</strong>在下方填入 API URL（<code>http://host:8080/1/summary</code>）与 Token
+          </div>
+        </li>
+      </ol>
+      <details class="onboarding-faq">
+        <summary class="onboarding-faq-summary">常见问题</summary>
+        <div class="onboarding-faq-body">
+          <dl class="onboarding-faq-list">
+            <dt>跨域报错</dt>
+            <dd>检查 HTTPS 混合内容、网络可达性，以及反向代理是否保留上游 CORS 响应并转发 <code>OPTIONS</code> 与 <code>Authorization</code>；同源反向代理可避免跨域。不要在 Proxy 配置中添加跨域字段。</dd>
+            <dt>401 Unauthorized</dt>
+            <dd>Token 不匹配或 Proxy 未配置 <code>access-token</code>。请确认两边填写的 Token 完全一致。</dd>
+            <dt>高级选项：<code>restricted: false</code></dt>
+            <dd><strong>安全警告：</strong>本面板不需要关闭受限模式。只有其他工具确需远程配置时才考虑；这会开放敏感信息和远程修改能力，必须使用强 Token，并通过可信网络、防火墙或访问控制限制来源。</dd>
+          </dl>
+        </div>
+      </details>
+    </section>
+  `;
+
+  const connectFormHtml = `
     <div class="config-panel" role="dialog" aria-labelledby="connect-title">
       <p class="config-eyebrow">只读监控面板</p>
       <h2 id="connect-title" class="config-title">连接 XMRig Proxy</h2>
+      ${showOnboarding ? onboardingPanelHtml : ""}
       <div class="input-group">
         <label class="input-label" for="apiUrlInput">API URL</label>
         <input type="url" class="input-field" id="apiUrlInput" placeholder="http://your-proxy:8080/1/summary" value="${escapeHtml(apiUrl)}" required autocomplete="url">
@@ -669,6 +729,7 @@ function renderConnectForm(prefill = {}) {
       </p>
     </div>
   `;
+  els.dashboard.innerHTML = connectFormHtml;
 
   // Event listeners
   document.getElementById("connectBtn").addEventListener("click", handleConnect);
