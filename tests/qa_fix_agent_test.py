@@ -86,11 +86,49 @@ class FixAgentTests(unittest.TestCase):
                 FIX_AGENT.validate_patch_text(patch)
 
     def test_accepts_a_minimal_in_place_source_patch(self):
-        patch = "diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js\n+++ b/src/keyboard-shortcuts.js\n"
+        patch = (
+            "diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js\n"
+            "--- a/src/keyboard-shortcuts.js\n"
+            "+++ b/src/keyboard-shortcuts.js\n"
+        )
         self.assertEqual(FIX_AGENT.validate_patch_text(patch), patch)
 
+    def test_rejects_diff_operation_markers(self):
+        markers = (
+            "new file mode 100644",
+            "deleted file mode 100644",
+            "old mode 100644",
+            "new mode 100755",
+            "rename from src/keyboard-shortcuts.js",
+            "rename to src/main.js",
+            "copy from src/keyboard-shortcuts.js",
+            "copy to src/main.js",
+        )
+        for marker in markers:
+            patch = (
+                "diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js\n"
+                f"{marker}\n"
+                "--- a/src/keyboard-shortcuts.js\n"
+                "+++ b/src/keyboard-shortcuts.js\n"
+            )
+            with self.subTest(marker=marker), self.assertRaisesRegex(SystemExit, "Refusing patch operation"):
+                FIX_AGENT.validate_patch_text(patch)
+
+    def test_rejects_file_headers_that_do_not_match_the_changed_paths(self):
+        patch = (
+            "diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js\n"
+            "--- a/src/keyboard-shortcuts.js\n"
+            "+++ b/src/main.js\n"
+        )
+        with self.assertRaisesRegex(SystemExit, "headers do not match"):
+            FIX_AGENT.validate_patch_text(patch)
+
     def test_rejects_nonexistent_tracked_files(self):
-        patch = "diff --git a/src/definitely-not-tracked.js b/src/definitely-not-tracked.js\n+++ b/src/definitely-not-tracked.js\n"
+        patch = (
+            "diff --git a/src/definitely-not-tracked.js b/src/definitely-not-tracked.js\n"
+            "--- a/src/definitely-not-tracked.js\n"
+            "+++ b/src/definitely-not-tracked.js\n"
+        )
         with self.assertRaisesRegex(SystemExit, "new or untracked file"):
             FIX_AGENT.validate_patch_text(patch)
 
@@ -108,7 +146,11 @@ class FixAgentTests(unittest.TestCase):
             self.assertFalse(FIX_AGENT.is_existing_regular_file(link))
 
     def test_rejects_tracked_but_missing_working_tree_file(self):
-        patch_text = "diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js\n+++ b/src/keyboard-shortcuts.js\n"
+        patch_text = (
+            "diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js\n"
+            "--- a/src/keyboard-shortcuts.js\n"
+            "+++ b/src/keyboard-shortcuts.js\n"
+        )
         with patch.object(FIX_AGENT, "tracked_regular_files", return_value={"src/keyboard-shortcuts.js"}):
             with patch.object(FIX_AGENT, "is_existing_regular_file", return_value=False):
                 with self.assertRaisesRegex(SystemExit, "missing or non-regular"):

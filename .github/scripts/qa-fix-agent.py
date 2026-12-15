@@ -111,13 +111,13 @@ def is_existing_regular_file(path):
 def validate_patch_text(patch):
     if len(patch.encode("utf-8")) > MAX_PATCH_BYTES:
         fail("The generated patch exceeded the 1 MB safety limit.")
-    if "diff --git " not in patch or "+++ b/" not in patch:
+    if "diff --git " not in patch or "--- a/" not in patch or "+++ b/" not in patch:
         fail("The model response is not a unified git diff.")
     file_pairs = re.findall(r"^diff --git a/(.+?) b/(.+?)$", patch, flags=re.MULTILINE)
     if not file_pairs:
         fail("No changed file paths were found in the patch.")
     tracked = tracked_regular_files()
-    seen = set()
+    changed = []
     for old_path, new_path in file_pairs:
         if old_path != new_path:
             fail("The model proposed a rename; only in-place edits are allowed.")
@@ -132,9 +132,18 @@ def validate_patch_text(patch):
             fail(f"Refusing a patch for a new or untracked file: {path}")
         if not is_existing_regular_file(path):
             fail(f"Refusing a patch for a missing or non-regular working-tree file: {path}")
-        if path in seen:
+        if path in changed:
             fail(f"Refusing duplicate patch entries for: {path}")
-        seen.add(path)
+        changed.append(path)
+
+    for forbidden in ("new file mode ", "deleted file mode ", "old mode ", "new mode ", "rename from ", "rename to ", "copy from ", "copy to "):
+        if forbidden in patch:
+            fail(f"Refusing patch operation: {forbidden.strip()}")
+
+    old_paths = re.findall(r"^--- a/(.+)$", patch, flags=re.MULTILINE)
+    added_paths = re.findall(r"^\+\+\+ b/(.+)$", patch, flags=re.MULTILINE)
+    if old_paths != changed or added_paths != changed:
+        fail("Patch file headers do not match the declared changed paths.")
     return patch
 
 
