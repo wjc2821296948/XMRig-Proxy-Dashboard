@@ -4,6 +4,7 @@ import {
   DEFAULT_ALERT_COOLDOWN_MS,
   evaluateAlertConditions,
   normalizeAlertConfig,
+  testAlertRules,
   transitionAlertState,
 } from "../src/alert-rules.js";
 
@@ -196,6 +197,95 @@ test("transition handling ignores unknown prior IDs and reports only valid recov
   assert.deepEqual(result.activeIds, ["low-miners"]);
   assert.deepEqual(result.notifications.map(alert => alert.id), ["low-miners"]);
   assert.deepEqual(result.nextState.notifiedActiveIds, ["low-miners"]);
+});
+
+test("alert previews use strict threshold boundaries and report immediate first breaches", () => {
+  const config = {
+    minimumHashrateKhS: 100,
+    minimumMiners: 3,
+    maximumRejectedSharePercent: 10,
+    cooldownMs: 60_000,
+  };
+  const atBoundary = testAlertRules(
+    payload({ hashrate: 100, miners: 3, accepted: 9, rejected: 1 }),
+    config,
+    {},
+    1000,
+  );
+  assert.equal(atBoundary.wouldTrigger, false);
+  assert.equal(atBoundary.cooldownRemaining, 0);
+  assert.equal(atBoundary.reasons.length, 3);
+  assert.ok(atBoundary.reasons.every(reason => reason.includes("不会触发")));
+
+  const breached = testAlertRules(
+    payload({ hashrate: 99, miners: 2, accepted: 7, rejected: 3 }),
+    config,
+    {},
+    1000,
+  );
+  assert.equal(breached.wouldTrigger, true);
+  assert.equal(breached.cooldownRemaining, 0);
+  assert.equal(breached.reasons.length, 3);
+  assert.ok(breached.reasons.every(reason => reason.includes("将触发")));
+});
+
+test("alert previews ignore missing, negative, and non-finite metrics", () => {
+  const config = {
+    minimumHashrateKhS: 50,
+    minimumMiners: 2,
+    maximumRejectedSharePercent: 5,
+  };
+  for (const data of [
+    null,
+    payload({ hashrate: Number.NaN, miners: -1, accepted: -1, rejected: Infinity }),
+    { hashrate: { total: [] }, miners: {}, results: {} },
+  ]) {
+    assert.deepEqual(testAlertRules(data, config, {}, 1000), {
+      wouldTrigger: false,
+      reasons: [],
+      cooldownRemaining: 0,
+    });
+  }
+});
+
+test("alert previews report cooldown without changing its release boundary", () => {
+  const config = { minimumHashrateKhS: 50, cooldownMs: 100 };
+  const first = transitionAlertState(payload({ hashrate: 20 }), config, {}, 1000);
+  const recovered = transitionAlertState(payload({ hashrate: 60 }), config, first.nextState, 1010);
+
+  const suppressed = testAlertRules(payload({ hashrate: 20 }), config, recovered.nextState, 1050);
+  assert.equal(suppressed.wouldTrigger, false);
+  assert.equal(suppressed.cooldownRemaining, 50);
+  assert.match(suppressed.reasons[0], /不会触发/);
+
+  const released = testAlertRules(payload({ hashrate: 20 }), config, recovered.nextState, 1100);
+  assert.equal(released.wouldTrigger, true);
+  assert.equal(released.cooldownRemaining, 0);
+  assert.match(released.reasons[0], /将触发/);
+});
+
+test("alert previews have no side effects on data, preferences, or transition state", () => {
+  const data = Object.freeze({
+    hashrate: Object.freeze({ total: Object.freeze([20]) }),
+    miners: Object.freeze({ now: 3 }),
+    results: Object.freeze({ accepted: 100, rejected: 0 }),
+  });
+  const config = Object.freeze({ minimumHashrateKhS: 50, cooldownMs: 100 });
+  const previousState = Object.freeze({
+    activeIds: Object.freeze([]),
+    notifiedActiveIds: Object.freeze([]),
+    lastNotifiedAt: Object.freeze({}),
+  });
+  const snapshot = JSON.stringify(previousState);
+
+  const first = testAlertRules(data, config, previousState, 1000);
+  const repeated = testAlertRules(data, config, previousState, 1000);
+  assert.deepEqual(repeated, first);
+  assert.equal(repeated.wouldTrigger, true);
+  assert.equal(JSON.stringify(previousState), snapshot);
+  assert.deepEqual(previousState.activeIds, []);
+  assert.deepEqual(previousState.notifiedActiveIds, []);
+  assert.deepEqual(previousState.lastNotifiedAt, {});
 });
 
 test("evaluation and transition handling do not mutate frozen metric or state snapshots", () => {
