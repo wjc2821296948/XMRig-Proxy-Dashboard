@@ -85,6 +85,7 @@ let fetchAbortController = null;
 let latestSummaryData = null;
 let cleanupVisibilityRefresh = null;
 let cleanupManualRefresh = null;
+let cleanupKeyboardShortcuts = null;
 let connectPending = false;
 let advancedHistoryChartEnabled = false;
 let advancedHistoryChartModulePromise = null;
@@ -2181,8 +2182,10 @@ async function init() {
     shortcutsHelpBtn.addEventListener("click", showHelp);
   }
 
-  // Register global keyboard shortcuts
-  registerKeyboardShortcuts({
+  // Register global keyboard shortcuts, removing the previous listener first
+  // so repeated initialization cannot accumulate duplicate keydown handlers.
+  cleanupKeyboardShortcuts?.();
+  cleanupKeyboardShortcuts = registerKeyboardShortcuts({
     showHelp,
     refresh: fetchAndRender,
     closeModals: closeAllModals,

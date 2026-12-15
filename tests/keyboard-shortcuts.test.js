@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { registerKeyboardShortcuts, registerManualRefresh } from "../src/keyboard-shortcuts.js";
 import { registerManualRefresh as manualRefreshImplementation } from "../src/manual-refresh.js";
 
@@ -124,4 +126,54 @@ test("cleanup removes the keydown listener", () => {
   documentRef.dispatch(createKeyEvent("?"));
   documentRef.dispatch(createKeyEvent("r"));
   assert.deepEqual(calls, []);
+});
+
+test("non-Element event targets are handled safely as non-editable targets", () => {
+  const { documentRef, calls, cleanup } = setup();
+  for (const target of [null, undefined, {}, { closest: null }, { closest: () => null }]) {
+    documentRef.dispatch(createKeyEvent("r", { target }));
+    documentRef.dispatch(createKeyEvent("?", { target }));
+  }
+  assert.deepEqual(calls, [
+    "refresh", "help",
+    "refresh", "help",
+    "refresh", "help",
+    "refresh", "help",
+    "refresh", "help",
+  ]);
+  cleanup();
+});
+
+test("init cleans up the previous keyboard listener before re-registering", () => {
+  const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  const start = main.indexOf("  // Register global keyboard shortcuts");
+  const end = main.indexOf("  });", start) + "  });".length;
+  assert.ok(start >= 0 && end > start, "keyboard registration block not found");
+  const block = main.slice(start, end);
+
+  const disposed = [];
+  const registered = [];
+  const context = {
+    cleanupKeyboardShortcuts: () => disposed.push("previous"),
+    registerKeyboardShortcuts: () => {
+      registered.push("registered");
+      return () => disposed.push("current");
+    },
+    showHelp() {},
+    fetchAndRender() {},
+    closeAllModals() {},
+    openSettingsModal() {},
+    toggleTheme() {},
+  };
+
+  runInNewContext(block, context);
+  assert.deepEqual(registered, ["registered"]);
+  assert.deepEqual(disposed, ["previous"]);
+
+  runInNewContext(block, context);
+  assert.deepEqual(registered, ["registered", "registered"]);
+  assert.deepEqual(disposed, ["previous", "current"]);
+
+  context.cleanupKeyboardShortcuts();
+  assert.deepEqual(disposed, ["previous", "current", "current"]);
 });
