@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -72,6 +73,15 @@ class FixAgentTests(unittest.TestCase):
     def test_redirect_handler_refuses_redirects(self):
         handler = FIX_AGENT.NoRedirectHandler()
         self.assertIsNone(handler.redirect_request(Mock(), Mock(), 302, "Found", {}, "https://other.example/"))
+
+    def test_default_opener_disables_environment_proxies(self):
+        with patch.object(FIX_AGENT.urllib.request, "build_opener") as build_opener:
+            FIX_AGENT.build_opener()
+        arguments = build_opener.call_args.args
+        proxy_handlers = [handler for handler in arguments if isinstance(handler, urllib.request.ProxyHandler)]
+        self.assertTrue(proxy_handlers)
+        self.assertEqual(proxy_handlers[0].proxies, {})
+        self.assertTrue(any(isinstance(handler, FIX_AGENT.NoRedirectHandler) for handler in arguments))
 
     def test_reports_network_errors_cleanly(self):
         opener = Mock()
