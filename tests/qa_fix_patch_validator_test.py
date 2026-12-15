@@ -38,6 +38,30 @@ new file mode 100644
         with self.assertRaisesRegex(SystemExit, "untracked or new file"):
             self.validate_text(patch)
 
+    def test_accepts_operation_words_inside_added_source_lines(self):
+        patch = """diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js
+index 1111111..2222222 100644
+--- a/src/keyboard-shortcuts.js
++++ b/src/keyboard-shortcuts.js
+@@ -1 +1 @@
+-const oldValue = 1;
++const label = "new file mode 100644";
+"""
+        self.assertEqual(self.validate_text(patch), ["src/keyboard-shortcuts.js"])
+
+    def test_rejects_mode_change_metadata(self):
+        patch = """diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js
+old mode 100644
+new mode 100755
+--- a/src/keyboard-shortcuts.js
++++ b/src/keyboard-shortcuts.js
+@@ -1 +1 @@
+-const oldValue = 1;
++const newValue = 2;
+"""
+        with self.assertRaisesRegex(SystemExit, "Refusing patch operation: old mode"):
+            self.validate_text(patch)
+
     def test_rejects_security_sensitive_existing_files(self):
         patch = """diff --git a/src/api.js b/src/api.js
 index 1111111..2222222 100644
