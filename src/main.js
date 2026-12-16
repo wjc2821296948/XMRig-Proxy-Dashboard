@@ -92,6 +92,7 @@ let advancedHistoryChartMountController = null;
 let advancedHistoryChartRenderId = 0;
 let alertTransitionState = {};
 let alertStateProfileId = null;
+let reconnectGeneration = 0;
 const statusTracker = createStatusTracker();
 
 function disposeAdvancedHistoryChart() {
@@ -370,6 +371,8 @@ const els = {
   lastUpdate: document.getElementById("lastUpdate"),
   editUrl: document.getElementById("editUrl"),
   viewModeBadge: document.getElementById("viewModeBadge"),
+  proxySwitcher: document.getElementById("proxySwitcher"),
+  refreshInterval: document.getElementById("refreshInterval"),
 };
 
 /* ==========================================================================
@@ -633,6 +636,139 @@ function renderConfigPlaceholder() {
   });
 }
 
+/** Populate the header Proxy switcher with saved profiles and the current selection. */
+function populateProxySwitcher() {
+  const select = els.proxySwitcher;
+  if (!select) return;
+  const profiles = loadProfiles();
+  const activeId = loadActiveProfileId();
+
+  const options = profiles.map(profile => {
+    const option = document.createElement("option");
+    option.value = profile.id;
+    option.textContent = profile.name;
+    option.dataset.userContent = "true";
+    if (profile.id === activeId) option.selected = true;
+    return option;
+  });
+
+  const newOption = document.createElement("option");
+  newOption.value = "__new__";
+  newOption.textContent = "+ 新建 Proxy";
+  options.push(newOption);
+
+  if (!activeId) {
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "选择 Proxy";
+    placeholder.disabled = true;
+    options.unshift(placeholder);
+  }
+
+  select.replaceChildren(...options);
+  select.value = activeId || "";
+}
+
+/** Sync the refresh-interval selector with the live connection's polling value. */
+function syncRefreshIntervalSelector() {
+  const select = els.refreshInterval;
+  if (!select) return;
+  const activeProfile = getActiveProfile();
+  select.disabled = !activeProfile;
+  const value = getConfig()?.refreshInterval ?? activeProfile?.refreshInterval ?? 10;
+
+  // Represent custom values allowed by the settings editor without accumulating options.
+  select.querySelectorAll("option[data-custom]").forEach(option => option.remove());
+  const presetValues = ["5", "10", "30", "60", "120"];
+  if (!presetValues.includes(String(value))) {
+    const option = document.createElement("option");
+    option.value = String(value);
+    option.textContent = `${value}s`;
+    option.dataset.custom = "true";
+    select.appendChild(option);
+  }
+  select.value = String(value);
+}
+
+/** Refresh both header controls from the current profile state. */
+function syncHeaderControls() {
+  populateProxySwitcher();
+  syncRefreshIntervalSelector();
+}
+
+let proxySwitchPending = false;
+
+/** Bind the persistent header controls once during application startup. */
+function initializeHeaderControls() {
+  syncHeaderControls();
+
+  els.proxySwitcher?.addEventListener("change", async () => {
+    if (proxySwitchPending) return;
+    const requestedId = els.proxySwitcher.value;
+    if (requestedId === "__new__") {
+      populateProxySwitcher();
+      openSettingsModal("__new__");
+      return;
+    }
+    if (requestedId === loadActiveProfileId()) return;
+
+    proxySwitchPending = true;
+    els.proxySwitcher.disabled = true;
+    try {
+      const profile = setActiveProfile(requestedId);
+      if (!profile) {
+        showToast(storageFailureMessage(
+          "无法切换配置：浏览器存储不可用或空间不足，原连接状态已尽力保留",
+          "切换失败，而且浏览器存储未能完整恢复原连接状态。请清理此站点的浏览数据后重新配置",
+        ), "error");
+        populateProxySwitcher();
+        return;
+      }
+      await reconnectProfile(profile);
+    } finally {
+      proxySwitchPending = false;
+      els.proxySwitcher.disabled = false;
+      syncHeaderControls();
+    }
+  });
+
+  els.refreshInterval?.addEventListener("change", () => {
+    const activeProfile = getActiveProfile();
+    if (!activeProfile) {
+      syncRefreshIntervalSelector();
+      return;
+    }
+
+    const refreshInterval = Number(els.refreshInterval.value);
+    if (!Number.isInteger(refreshInterval) || refreshInterval < 1 || refreshInterval > 120) {
+      syncRefreshIntervalSelector();
+      showToast("刷新间隔必须在 1-120 秒之间", "error");
+      return;
+    }
+    const liveRefreshInterval = getConfig()?.refreshInterval ?? activeProfile.refreshInterval;
+    if (refreshInterval === liveRefreshInterval) return;
+
+    const savedProfile = saveProfile(
+      { ...activeProfile, refreshInterval },
+      { activate: false, updateLiveRefreshInterval: true },
+    );
+    if (!savedProfile) {
+      syncRefreshIntervalSelector();
+      showToast(storageFailureMessage(
+        "配置保存失败：浏览器存储不可用或空间不足，请检查存储设置后重试",
+        "配置保存失败，而且浏览器存储未能完整恢复之前的状态。配置或凭据可能不一致，请清理此站点的浏览数据后重新配置",
+      ), "error");
+      return;
+    }
+
+    const restartPolling = cleanupAutoRefresh !== null;
+    stopAutoRefresh();
+    if (restartPolling) startAutoRefresh();
+    syncRefreshIntervalSelector();
+    showToast(`刷新间隔已更新为 ${refreshInterval} 秒`, "info");
+  });
+}
+
 /* ==========================================================================
    Connection Form Rendering
    ========================================================================== */
@@ -640,6 +776,7 @@ function renderConnectForm(prefill = {}) {
   disposeAdvancedHistoryChart();
   latestSummaryData = null;
   clearMetricHistory();
+  syncHeaderControls();
   const { apiUrl = "", apiToken = "", remember = true } = prefill;
 
   // Only a genuinely new connection needs setup guidance. Failed logins and
@@ -789,6 +926,10 @@ async function handleConnect() {
     return;
   }
 
+  // The saved manual connection supersedes any pending profile reconnect.
+  const generation = ++reconnectGeneration;
+  syncHeaderControls();
+
   // Show loading skeleton
   disposeAdvancedHistoryChart();
   renderSkeleton(els.dashboard, 6);
@@ -805,6 +946,7 @@ async function handleConnect() {
     const summaryPromise  = request("/1/summary");
     const probePromise    = probeWriteAccess();
     const data = await summaryPromise;
+    if (generation !== reconnectGeneration) return;
     showToast("连接成功", "success");
     renderDashboard(data);
     // The probe result is persisted so the mode picker does not need to
@@ -812,11 +954,14 @@ async function handleConnect() {
     // it here only to surface non-restricted failures (network/5xx) as a
     // toast — "unknown" still disables the config-mode row but the
     // operator gets a clear reason instead of a silent downgrade.
-    applyProbeResult(await probePromise, /* showUnknownToast */ true);
+    const probeResult = await probePromise;
+    if (generation !== reconnectGeneration) return;
+    applyProbeResult(probeResult, /* showUnknownToast */ true);
     setRibbonConnectState("connected");
     syncModePickerAltRow();
     startAutoRefresh();
   } catch (err) {
+    if (generation !== reconnectGeneration) return;
     // Clear invalid config on auth failure
     if (err.status === 401 || err.status === 403) {
       clearConfigWithWarning();
@@ -1256,6 +1401,52 @@ function initChartTooltips() {
 /* ==========================================================================
    Settings Modal
    ========================================================================== */
+/**
+ * Stop the previous profile's polling/request and connect to an already-active
+ * profile. Shared by the settings dialog and the header Proxy switcher.
+ */
+async function reconnectProfile(profile, overlay = null) {
+  const generation = ++reconnectGeneration;
+  // Stop old work before issuing requests with the newly selected credentials.
+  disposeAdvancedHistoryChart();
+  stopAutoRefresh();
+  if (overlay) closeModal(overlay);
+  syncHeaderControls();
+  showToast("正在连接 " + profile.name + "...", "info");
+  renderSkeleton(els.dashboard, 6);
+  resetStatusTracker(statusTracker);
+  try {
+    const summaryPromise = request("/1/summary");
+    const probePromise = probeWriteAccess();
+    const data = await summaryPromise;
+    if (generation !== reconnectGeneration) return;
+    renderDashboard(data);
+    const probeResult = await probePromise;
+    if (generation !== reconnectGeneration) return;
+    applyProbeResult(probeResult, true);
+    setRibbonConnectState("connected");
+    syncModePickerAltRow();
+    startAutoRefresh();
+    showToast("已切换到 " + profile.name, "success");
+  } catch (err) {
+    if (generation !== reconnectGeneration) return;
+    stopAutoRefresh();
+    const authenticationFailed = err.status === 401 || err.status === 403;
+    if (authenticationFailed) clearConfigWithWarning();
+    markDisconnected({ clearWriteAccess: authenticationFailed });
+    showToast(
+      authenticationFailed
+        ? "无法连接到 " + profile.name + "：认证失败，请检查 Token"
+        : "无法连接到 " + profile.name + "：" + err.message + "；请检查配置后重试",
+      "error",
+    );
+    // Keep the selected profile's editable credentials in the connection form;
+    // polling stays stopped until a connection succeeds.
+    renderConnectForm({ apiUrl: profile.apiUrl, apiToken: profile.apiToken, remember: profile.remember });
+  }
+}
+
+
 function profileRowHtml(profile, activeId) {
   const active = profile.id === activeId;
   return `
@@ -1427,44 +1618,6 @@ function openSettingsModal(selectedProfileId = null) {
   const overlay = document.getElementById("settingsModal");
   requestAnimationFrame(() => overlay.classList.add("open"));
 
-  const reconnectProfile = async profile => {
-    // Stop the previous profile's polling/request before issuing requests with
-    // the newly selected profile, so a late response cannot overwrite it.
-    disposeAdvancedHistoryChart();
-    stopAutoRefresh();
-    closeModal(overlay);
-    showToast("正在连接 " + profile.name + "...", "info");
-    renderSkeleton(els.dashboard, 6);
-    resetStatusTracker(statusTracker);
-    try {
-      const summaryPromise = request("/1/summary");
-      const probePromise = probeWriteAccess();
-      const data = await summaryPromise;
-      renderDashboard(data);
-      applyProbeResult(await probePromise, true);
-      setRibbonConnectState("connected");
-      syncModePickerAltRow();
-      startAutoRefresh();
-      showToast("已切换到 " + profile.name, "success");
-    } catch (err) {
-      if (err.status === 401 || err.status === 403) {
-        // The previous profile's timer may still be active while switching.
-        // Stop it before clearing credentials to avoid repeated config errors.
-        stopAutoRefresh();
-        clearConfigWithWarning();
-        markDisconnected({ clearWriteAccess: true });
-        showToast("认证失败，请检查 Token", "error");
-        renderConnectForm({ apiUrl: profile.apiUrl, apiToken: profile.apiToken, remember: profile.remember });
-      } else {
-        showToast("连接失败: " + err.message, "error");
-        stopAutoRefresh();
-        // The selected profile is already active. Restore an actionable
-        // connection form instead of leaving the dashboard on a skeleton.
-        renderConnectForm({ apiUrl: profile.apiUrl, apiToken: profile.apiToken, remember: profile.remember });
-      }
-    }
-  };
-
   overlay.querySelector(".modal-close").addEventListener("click", () => closeModal(overlay));
   document.getElementById("cancelSettings").addEventListener("click", () => closeModal(overlay));
   document.getElementById("newProfile").addEventListener("click", () => {
@@ -1570,6 +1723,7 @@ function openSettingsModal(selectedProfileId = null) {
       ));
       if (!accepted) return;
 
+      const previousActiveProfileId = loadActiveProfileId();
       let result;
       try {
         result = importProfiles(bundle.profiles);
@@ -1580,6 +1734,9 @@ function openSettingsModal(selectedProfileId = null) {
         ));
         if (!allowFallback) return;
         result = importProfiles(bundle.profiles, { allowActiveProfileFallback: true });
+      }
+      if (result.activeProfileFallback || bundle.profiles.some(profile => profile.id === previousActiveProfileId)) {
+        reconnectGeneration += 1;
       }
       const fallbackNotice = result.activeProfileFallback
         ? " 原活动配置已失效，已按你的确认自动选择第一个可用配置。"
@@ -1714,7 +1871,7 @@ function openSettingsModal(selectedProfileId = null) {
         ), "error");
         return;
       }
-      await reconnectProfile(profile);
+      await reconnectProfile(profile, overlay);
     });
   });
 
@@ -1737,6 +1894,7 @@ function openSettingsModal(selectedProfileId = null) {
         return;
       }
       if (wasActive) {
+        reconnectGeneration += 1;
         const next = getActiveProfile();
         if (next && !setActiveProfile(next.id)) {
           showToast("配置已删除，但无法切换当前配置：浏览器存储不可用", "error");
@@ -1749,6 +1907,7 @@ function openSettingsModal(selectedProfileId = null) {
   });
 
   document.getElementById("logoutBtn").addEventListener("click", () => {
+    reconnectGeneration += 1;
     const cleared = clearConfigWithWarning({ showWarning: false });
     resetStatusTracker(statusTracker);
     markDisconnected({ clearWriteAccess: true });
@@ -1998,7 +2157,7 @@ function openSettingsModal(selectedProfileId = null) {
         showToast("Proxy 配置已保存，但背景设置保存失败；请检查浏览器 localStorage 空间或权限", "warning");
       }
       applyThemePreference(themePreference, { persist: true });
-      await reconnectProfile(profile);
+      await reconnectProfile(profile, overlay);
     } catch (err) {
       showToast("配置已保存，但切换连接失败: " + (err?.message || "未知错误"), "error");
     } finally {
@@ -2022,6 +2181,7 @@ function replaceSettingsModal(overlay, selectedProfileId = null) {
     overlay._escHandler = null;
   }
   if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+  syncHeaderControls();
   openSettingsModal(selectedProfileId);
 }
 
@@ -2080,6 +2240,7 @@ async function fetchAndRender() {
       return { status: "cancelled" };
     }
     if (err.status === 401 || err.status === 403) {
+      reconnectGeneration += 1;
       clearConfigWithWarning();
       resetStatusTracker(statusTracker);
       // Auth failure invalidates the persisted write flag (the token no
@@ -2181,6 +2342,8 @@ async function init() {
   // panel is not actually talking to anything — paint it yellow so the
   // operator sees the not-connected state at a glance.
   setRibbonConnectState("disconnected");
+
+  initializeHeaderControls();
 
   // Background tabs throttle timers, so refresh immediately when the user
   // returns. fetchAndRender() owns in-flight request deduplication. Keep the
