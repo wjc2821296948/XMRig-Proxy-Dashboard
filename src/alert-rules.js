@@ -97,6 +97,78 @@ export function evaluateAlertConditions(data, inputConfig = {}) {
 }
 
 /**
+ * Preview alert-rule transitions without mutating state or sending notifications.
+ *
+ * @param {Object} data summary data from /1/summary
+ * @param {Object} preferences normalized or unnormalized alert preferences
+ * @param {Object} previousState current alert transition state; never modified
+ * @param {number} now timestamp used for deterministic cooldown evaluation
+ * @returns {{wouldTrigger: boolean, reasons: string[], cooldownRemaining: number}}
+ *   Notification eligibility, human-readable rule comparisons, and the longest
+ *   remaining cooldown among active breaches that are currently suppressed.
+ */
+export function testAlertRules(data, preferences = {}, previousState = {}, now = Date.now()) {
+  const config = normalizeAlertConfig(preferences);
+  const timestamp = nonNegativeFinite(now) ?? Date.now();
+  const result = transitionAlertState(data, config, previousState, timestamp);
+  const currentAlerts = evaluateAlertConditions(data, config);
+  const currentAlertIds = new Set(currentAlerts.map(alert => alert.id));
+  const notificationIds = new Set(result.notifications.map(alert => alert.id));
+  const reasons = [];
+
+  const hashrate = Array.isArray(data?.hashrate?.total)
+    ? nonNegativeFinite(data.hashrate.total[0])
+    : null;
+  if (config.minimumHashrateKhS !== null && hashrate !== null) {
+    const breached = currentAlertIds.has("low-hashrate");
+    const verb = notificationIds.has("low-hashrate") ? "将触发" : "不会触发";
+    reasons.push(
+      `算力 ${hashrate.toLocaleString()} KH/s ${breached ? "<" : "≥"} 阈值 ${config.minimumHashrateKhS} KH/s（${verb}）`,
+    );
+  }
+
+  const miners = nonNegativeFinite(data?.miners?.now);
+  if (config.minimumMiners !== null && miners !== null) {
+    const breached = currentAlertIds.has("low-miners");
+    const verb = notificationIds.has("low-miners") ? "将触发" : "不会触发";
+    reasons.push(
+      `活跃矿工 ${miners} ${breached ? "<" : "≥"} 阈值 ${config.minimumMiners}（${verb}）`,
+    );
+  }
+
+  const accepted = nonNegativeFinite(data?.results?.accepted);
+  const rejected = nonNegativeFinite(data?.results?.rejected);
+  if (config.maximumRejectedSharePercent !== null
+      && accepted !== null
+      && rejected !== null
+      && accepted + rejected > 0) {
+    const rejectedSharePercent = rejected / (accepted + rejected) * 100;
+    const breached = currentAlertIds.has("high-rejection-rate");
+    const verb = notificationIds.has("high-rejection-rate") ? "将触发" : "不会触发";
+    reasons.push(
+      `拒绝率 ${rejectedSharePercent.toFixed(1)}% ${breached ? ">" : "≤"} 阈值 ${config.maximumRejectedSharePercent}%（${verb}）`,
+    );
+  }
+
+  // A notification emitted by this preview has no prior cooldown. Only use
+  // timestamps from the supplied state for active, currently suppressed rules.
+  let cooldownRemaining = 0;
+  for (const alert of currentAlerts) {
+    if (notificationIds.has(alert.id)) continue;
+    const lastNotifiedAt = nonNegativeFinite(previousState?.lastNotifiedAt?.[alert.id]);
+    if (lastNotifiedAt === null) continue;
+    const remaining = config.cooldownMs - (timestamp - lastNotifiedAt);
+    if (remaining > cooldownRemaining) cooldownRemaining = remaining;
+  }
+
+  return {
+    wouldTrigger: result.notifications.length > 0,
+    reasons,
+    cooldownRemaining,
+  };
+}
+
+/**
  * Return transition-only notifications and an immutable state snapshot.
  * An alert that has already been notified is not emitted on every refresh.
  * Cooldown is measured from the last actual notification, not from recovery.

@@ -82,9 +82,13 @@ def validate(patch_path: Path) -> list[str]:
             fail(f"Refusing duplicate diff sections for: {old_path}")
         changed.append(old_path)
 
-    for forbidden in ("new file mode ", "deleted file mode ", "old mode ", "new mode ", "rename from ", "rename to ", "copy from ", "copy to "):
-        if forbidden in patch:
-            fail(f"Refusing patch operation: {forbidden.strip()}")
+    operation = re.search(
+        r"^(new file mode |deleted file mode |old mode |new mode |rename from |rename to |copy from |copy to )",
+        patch,
+        flags=re.MULTILINE,
+    )
+    if operation:
+        fail(f"Refusing patch operation: {operation.group(1).strip()}")
 
     old_paths = re.findall(r"^--- a/(.+)$", patch, flags=re.MULTILINE)
     added_paths = re.findall(r"^\+\+\+ b/(.+)$", patch, flags=re.MULTILINE)
