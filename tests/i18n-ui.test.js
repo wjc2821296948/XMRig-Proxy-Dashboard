@@ -26,6 +26,10 @@ test("translates Header proxy controls and their dynamic feedback", () => {
   const cases = [
     ["切换 Proxy", "Switch Proxy"],
     ["选择 Proxy", "Select Proxy"],
+    ["正在连接 Proxy A...", "Connecting to Proxy A…"],
+    ["已切换到 Proxy A", "Switched to Proxy A"],
+    ["配置保存失败：浏览器存储不可用或空间不足，请检查存储设置后重试", "Could not save the profile because browser storage is unavailable or full. Check storage settings and try again."],
+    ["切换失败，而且浏览器存储未能完整恢复原连接状态。请清理此站点的浏览数据后重新配置", "Switching failed and browser storage could not fully restore the previous connection state. Clear this site's browsing data and configure it again."],
     ["自动刷新间隔", "Auto-refresh interval"],
     ["刷新间隔已更新为 60 秒", "Refresh interval updated to 60 seconds"],
     ["无法连接到 Proxy A：认证失败，请检查 Token", "Could not connect to Proxy A: authentication failed; check the token"],
