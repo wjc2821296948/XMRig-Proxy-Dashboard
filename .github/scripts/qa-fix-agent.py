@@ -64,8 +64,13 @@ def extract_patch(response_body):
     return patch
 
 
+def build_opener():
+    """Build an opener that bypasses environment proxies and refuses redirects."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirectHandler())
+
+
 def request_patch(request, opener=None):
-    opener = opener or urllib.request.build_opener(NoRedirectHandler())
+    opener = opener or build_opener()
     try:
         with opener.open(request, timeout=120) as response:
             response_body = response.read(MAX_RESPONSE_BYTES + 1)

@@ -1,4 +1,4 @@
-import { normalizeAlertConfig } from "./alert-rules.js";
+import { normalizeAlertConfig, testAlertRules } from "./alert-rules.js";
 
 const ALERT_SETTINGS_KEY = "xmrig_proxy_alert_settings";
 
@@ -76,3 +76,6 @@ export function saveAlertSettings(input, storageRef) {
     return false;
   }
 }
+
+/** Preview alert rules without modifying state or sending notifications. */
+export { testAlertRules };
