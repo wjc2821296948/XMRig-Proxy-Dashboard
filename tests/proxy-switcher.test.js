@@ -802,6 +802,112 @@ test("authentication-driven disconnect invalidates a pending reconnect", async (
   assert.equal(toasts.at(-1).message, "会话过期，请重新登录");
 });
 
+test("deleting the active profile invalidates its pending reconnect", async () => {
+  const events = [];
+  const toasts = [];
+  const forms = [];
+  const disconnects = [];
+  const summary = deferred();
+  const probe = deferred();
+  let deleteHandler;
+  const deleteButton = {
+    dataset: { profileId: profileB.id },
+    addEventListener(type, handler) {
+      assert.equal(type, "click");
+      deleteHandler = handler;
+    },
+  };
+  const deleteStart = mainSource.indexOf('overlay.querySelectorAll(\'[data-action="delete-profile"]\')');
+  const deleteEnd = mainSource.indexOf('\n  document.getElementById("logoutBtn")', deleteStart);
+  assert.ok(deleteStart >= 0 && deleteEnd > deleteStart, "profile deletion handler must be extractable");
+
+  const context = loadReconnect({
+    request: () => summary.promise,
+    probeWriteAccess: () => probe.promise,
+    events, toasts, forms, disconnects,
+    extraSource: mainSource.slice(deleteStart, deleteEnd),
+    extraContext: {
+      overlay: {
+        querySelectorAll(selector) {
+          assert.equal(selector, '[data-action="delete-profile"]');
+          return [deleteButton];
+        },
+      },
+      loadProfiles: () => [profileA, profileB],
+      confirm: () => true,
+      translateUiText: text => text,
+      loadActiveProfileId: () => profileB.id,
+      deleteProfile: id => { events.push(`delete:${id}`); return true; },
+      getActiveProfile: () => profileA,
+      setActiveProfile: id => { events.push(`activate:${id}`); return profileA; },
+      replaceSettingsModal: () => { events.push("replace-settings"); },
+      storageFailureMessage: message => message,
+    },
+    returnContext: true,
+  });
+
+  const pending = context.reconnectProfile(profileB);
+  deleteHandler();
+  summary.resolve({ worker_id: "stale-deleted-profile" });
+  probe.resolve("unrestricted");
+  await pending;
+
+  assert.deepEqual(events.filter(event => event.startsWith("render:")), []);
+  assert.equal(events.includes("probe-result"), false);
+  assert.equal(events.includes("start"), false);
+  assert.equal(toasts.at(-1).message, "已删除 Proxy B");
+});
+
+test("importing over the active profile invalidates its pending reconnect", async () => {
+  const events = [];
+  const toasts = [];
+  const forms = [];
+  const disconnects = [];
+  const summary = deferred();
+  const probe = deferred();
+  let importHandler;
+  const profileImportFile = {
+    files: [{ size: 100, text: async () => "{}" }],
+    value: "chosen",
+    addEventListener(type, handler) {
+      assert.equal(type, "change");
+      importHandler = handler;
+    },
+  };
+  const importStart = mainSource.indexOf('profileImportFile.addEventListener("change", async () => {');
+  const importEnd = mainSource.indexOf("\n  const backgroundInput", importStart);
+  assert.ok(importStart >= 0 && importEnd > importStart, "profile import handler must be extractable");
+
+  const context = loadReconnect({
+    request: () => summary.promise,
+    probeWriteAccess: () => probe.promise,
+    events, toasts, forms, disconnects,
+    extraSource: mainSource.slice(importStart, importEnd),
+    extraContext: {
+      overlay: {},
+      profileImportFile,
+      parseProfilesImportJson: () => ({ profiles: [profileB] }),
+      confirm: () => true,
+      translateUiText: text => text,
+      importProfiles: () => ({ added: 0, updated: 1, total: 2 }),
+      loadActiveProfileId: () => profileB.id,
+      replaceSettingsModal: () => { events.push("replace-settings"); },
+    },
+    returnContext: true,
+  });
+
+  const pending = context.reconnectProfile(profileB);
+  await importHandler();
+  summary.resolve({ worker_id: "stale-pre-import-profile" });
+  probe.resolve("unrestricted");
+  await pending;
+
+  assert.deepEqual(events.filter(event => event.startsWith("render:")), []);
+  assert.equal(events.includes("probe-result"), false);
+  assert.equal(events.includes("start"), false);
+  assert.match(toasts.at(-1).message, /^导入完成：新增 0 个，更新 1 个。/);
+});
+
 test("compact header selectors have responsive focusable styling", () => {
   const css = read("styles.css");
 

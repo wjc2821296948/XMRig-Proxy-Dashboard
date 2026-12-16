@@ -1715,6 +1715,7 @@ function openSettingsModal(selectedProfileId = null) {
       ));
       if (!accepted) return;
 
+      const previousActiveProfileId = loadActiveProfileId();
       let result;
       try {
         result = importProfiles(bundle.profiles);
@@ -1725,6 +1726,9 @@ function openSettingsModal(selectedProfileId = null) {
         ));
         if (!allowFallback) return;
         result = importProfiles(bundle.profiles, { allowActiveProfileFallback: true });
+      }
+      if (result.activeProfileFallback || bundle.profiles.some(profile => profile.id === previousActiveProfileId)) {
+        reconnectGeneration += 1;
       }
       const fallbackNotice = result.activeProfileFallback
         ? " 原活动配置已失效，已按你的确认自动选择第一个可用配置。"
@@ -1882,6 +1886,7 @@ function openSettingsModal(selectedProfileId = null) {
         return;
       }
       if (wasActive) {
+        reconnectGeneration += 1;
         const next = getActiveProfile();
         if (next && !setActiveProfile(next.id)) {
           showToast("配置已删除，但无法切换当前配置：浏览器存储不可用", "error");
