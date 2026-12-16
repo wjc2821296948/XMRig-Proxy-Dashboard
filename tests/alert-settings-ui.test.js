@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { translateUiText } from "../src/i18n-ui.js";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const main = readFileSync(join(root, "src/main.js"), "utf8");
+const main = readFileSync(join(root, "src/main.js"), "utf8").replace(/\r\n/g, "\n");
 const css = readFileSync(join(root, "styles.css"), "utf8");
 
 test("main imports every alert helper used by live updates and the settings modal", () => {
@@ -126,4 +126,47 @@ test("enabling or disabling browser notifications preserves tracked alert transi
   const processEnd = main.indexOf("function clearConfigWithWarning", processStart);
   const processHandler = main.slice(processStart, processEnd);
   assert.ok(processHandler.indexOf("alertTransitionState = result.nextState") < processHandler.indexOf("if (!preferences.notificationsEnabled"));
+});
+
+test("settings modal exposes an accessible alert test preview", () => {
+  assert.match(main, /id="testAlertSettings"[^>]*>测试告警规则</);
+  assert.match(main, /class="alert-preview" id="alertPreview" role="status" aria-live="polite"/);
+  assert.match(css, /\.alert-preview\s*\{/);
+  assert.match(css, /\.alert-preview:empty\s*\{\s*display:\s*none;/);
+});
+
+test("stale cache snapshot must not be used as real-time preview data", () => {
+  const renderDashboardStart = main.indexOf("function renderDashboard(data, { stale = false, cachedAt = null } = {}) {");
+  const renderDashboardEnd = main.indexOf("\n}\n", renderDashboardStart);
+  assert.notEqual(renderDashboardStart, -1);
+  assert.notEqual(renderDashboardEnd, -1);
+  const renderBody = main.slice(renderDashboardStart, renderDashboardEnd);
+
+  // renderDashboard must only assign latestSummaryData when stale is false
+  assert.match(renderBody, /if \(!stale\) \{\s*latestSummaryData = data;/);
+  assert.doesNotMatch(renderBody, /latestSummaryData = data;\s*const historySamples = stale/);
+
+  // Preview handler must fetch fresh data when latestSummaryData is null (stale view)
+  const handlerStart = main.indexOf('testAlertSettingsButton.addEventListener("click"');
+  const handlerEnd = main.indexOf('const browserAlertToggle =', handlerStart);
+  const handler = main.slice(handlerStart, handlerEnd);
+  assert.match(handler, /无实时数据（当前为缓存视图），正在获取最新数据/);
+  assert.match(handler, /data = await request\("\/1\/summary"\)/);
+});
+
+test("alert test preview uses current data without changing live alert state", () => {
+  const handlerStart = main.indexOf('testAlertSettingsButton.addEventListener("click"');
+  const handlerEnd = main.indexOf('const browserAlertToggle =', handlerStart);
+  assert.notEqual(handlerStart, -1);
+  assert.notEqual(handlerEnd, -1);
+  const handler = main.slice(handlerStart, handlerEnd);
+
+  assert.match(handler, /let data = latestSummaryData/);
+  assert.match(handler, /data = await request\("\/1\/summary"\)/);
+  assert.match(handler, /testAlertRules\(data, preferences, alertTransitionState\)/);
+  assert.match(handler, /row\.textContent = message/);
+  assert.match(handler, /alertPreview\.replaceChildren/);
+  assert.doesNotMatch(handler, /alertTransitionState\s*=/);
+  assert.doesNotMatch(handler, /processLocalAlerts|sendAlertNotification|saveAlertSettings/);
+  assert.doesNotMatch(handler, /innerHTML/);
 });

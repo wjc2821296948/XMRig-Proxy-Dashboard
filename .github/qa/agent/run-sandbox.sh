@@ -211,5 +211,13 @@ fi
 
 docker exec "$agent_name" python /app/run_explorer.py \
   --context /app/qa-context.json --output /report/ai-browser-qa.json
+# Stop model-controlled code before validating the shared output path so the
+# report cannot be replaced between the type check and the host-side copy.
+docker rm -f "$agent_name" >/dev/null 2>&1
+report_source="$report_mount_dir/ai-browser-qa.json"
+if [ ! -f "$report_source" ] || [ -L "$report_source" ]; then
+  echo "Sandbox report output is missing or is not a regular file." >&2
+  exit 1
+fi
 mkdir -p "$(dirname "$report_file")"
-cp "$report_mount_dir/ai-browser-qa.json" "$report_file"
+cp --remove-destination -- "$report_source" "$report_file"
