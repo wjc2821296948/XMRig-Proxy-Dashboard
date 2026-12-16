@@ -25,6 +25,7 @@ test("translates dynamic dashboard labels while preserving their values", () => 
 test("translates Header proxy controls and their dynamic feedback", () => {
   const cases = [
     ["切换 Proxy", "Switch Proxy"],
+    ["选择 Proxy", "Select Proxy"],
     ["自动刷新间隔", "Auto-refresh interval"],
     ["刷新间隔已更新为 60 秒", "Refresh interval updated to 60 seconds"],
     ["无法连接到 Proxy A：认证失败，请检查 Token", "Could not connect to Proxy A: authentication failed; check the token"],

@@ -4,6 +4,7 @@ const ZH_TO_EN = Object.freeze({
   "XMRig Proxy 仪表盘": "XMRig Proxy Dashboard",
   "语言": "Language",
   "切换 Proxy": "Switch Proxy",
+  "选择 Proxy": "Select Proxy",
   "自动刷新间隔": "Auto-refresh interval",
   "简体中文": "Simplified Chinese",
   "加载中…": "Loading…",

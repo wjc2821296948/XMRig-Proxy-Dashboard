@@ -274,10 +274,12 @@ test("Header new-Proxy entry restores selection and opens the real settings flow
   assert.equal(harness.events.includes("reconnect:a"), false);
 });
 
-test("Header switcher remains unselected and usable without an active profile", async () => {
+test("Header switcher shows a disabled placeholder and remains usable without an active profile", async () => {
   const saved = createHeaderHarness({ profiles: [profileA], activeId: null });
   assert.equal(saved.proxySwitcher.value, "");
-  assert.equal(saved.proxySwitcher.selectedIndex, -1);
+  assert.equal(saved.proxySwitcher.selectedIndex, 0);
+  assert.equal(saved.proxySwitcher.options[0].textContent, "选择 Proxy");
+  assert.equal(saved.proxySwitcher.options[0].disabled, true);
 
   saved.proxySwitcher.value = "a";
   await saved.proxySwitcher.dispatch("change");
@@ -286,11 +288,13 @@ test("Header switcher remains unselected and usable without an active profile", 
 
   const empty = createHeaderHarness({ profiles: [], activeId: null });
   assert.equal(empty.proxySwitcher.value, "");
-  assert.equal(empty.proxySwitcher.selectedIndex, -1);
+  assert.equal(empty.proxySwitcher.selectedIndex, 0);
+  assert.equal(empty.proxySwitcher.options[0].textContent, "选择 Proxy");
   empty.proxySwitcher.value = "__new__";
   await empty.proxySwitcher.dispatch("change");
   assert.deepEqual(empty.opened, ["__new__"]);
   assert.equal(empty.proxySwitcher.value, "");
+  assert.equal(empty.proxySwitcher.selectedIndex, 0);
 });
 
 test("Header refresh selector persists changes and restarts polling only after saving", async () => {

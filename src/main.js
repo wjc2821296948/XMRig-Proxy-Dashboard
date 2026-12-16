@@ -657,6 +657,14 @@ function populateProxySwitcher() {
   newOption.textContent = "+ 新建 Proxy";
   options.push(newOption);
 
+  if (!activeId) {
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "选择 Proxy";
+    placeholder.disabled = true;
+    options.unshift(placeholder);
+  }
+
   select.replaceChildren(...options);
   select.value = activeId || "";
 }
