@@ -13,7 +13,8 @@
  * @returns {boolean}
  */
 export function isEditableTarget(target) {
-  if (!target || typeof target.closest !== "function") return false;
+  // Structural narrowing avoids relying on a realm-specific Element constructor.
+  if (!target || !("closest" in target) || typeof target.closest !== "function") return false;
   return Boolean(
     target.closest(
       'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]'

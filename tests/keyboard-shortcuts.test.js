@@ -128,6 +128,14 @@ test("cleanup removes the keydown listener", () => {
   assert.deepEqual(calls, []);
 });
 
+test("editable-target guard narrows EventTarget before reading closest", () => {
+  const source = readFileSync(new URL("../src/keyboard-shortcuts.js", import.meta.url), "utf8");
+  assert.match(
+    source,
+    /!target \|\| !\("closest" in target\) \|\| typeof target\.closest !== "function"/,
+  );
+});
+
 test("non-Element event targets are handled safely as non-editable targets", () => {
   const { documentRef, calls, cleanup } = setup();
   for (const target of [null, undefined, {}, { closest: null }, { closest: () => null }]) {
