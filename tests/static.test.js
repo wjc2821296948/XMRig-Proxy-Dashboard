@@ -13,7 +13,7 @@ import { PUBLIC_ASSET_PATHS, matchesAllowlistedPath } from "../src/public-assets
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const read = relativePath =>
-  readFileSync(join(root, relativePath), "utf8");
+  readFileSync(join(root, relativePath), "utf8").replace(/\r\n/g, "\n");
 
 test("index references the expected local application entry points", () => {
   const html = read("index.html");
@@ -314,18 +314,32 @@ test("main delegates saved-connection startup to the behavior-tested bootstrap m
   assert.match(bootstrap, /try \{\s*await fetchAndRender\(\);[\s\S]*?catch \(error\) \{[\s\S]*?onFetchError\(error\);/);
   assert.match(bootstrap, /const connected = Boolean\(getConfig\(\)\);[\s\S]*?if \(connected\) startAutoRefresh\(\);/);
 
-  const reconnectStart = source.indexOf("const reconnectProfile = async profile =>");
-  const reconnectEnd = source.indexOf('overlay.querySelector(".modal-close")', reconnectStart);
+  const reconnectStart = source.indexOf("async function reconnectProfile(profile, overlay = null) {");
+  const reconnectEnd = source.indexOf("\nfunction profileRowHtml(", reconnectStart);
+  assert.ok(reconnectStart >= 0 && reconnectEnd > reconnectStart, "reconnectProfile must be a top-level function");
   const reconnectProfile = source.slice(reconnectStart, reconnectEnd);
   assert.match(
     reconnectProfile,
-    /if \(err\.status === 401 \|\| err\.status === 403\) \{[\s\S]*?stopAutoRefresh\(\);[\s\S]*?clearConfigWithWarning\(\);/,
-    "profile-switch authentication failures must stop the previous profile's timer",
+    /stopAutoRefresh\(\);[\s\S]*?const summaryPromise = request\("\/1\/summary"\)/,
+    "profile-switch must stop old polling before making new request",
+  );
+  const failureStart = reconnectProfile.indexOf("} catch (err) {");
+  assert.ok(failureStart >= 0, "reconnectProfile must handle connection failures");
+  const failurePath = reconnectProfile.slice(failureStart);
+  assert.match(
+    failurePath,
+    /^\} catch \(err\) \{\s*if \(generation !== reconnectGeneration\) return;\s*stopAutoRefresh\(\);/,
+    "every current reconnect failure must stop polling before failure cleanup",
   );
   assert.match(
-    reconnectProfile,
-    /else \{[\s\S]*?stopAutoRefresh\(\);[\s\S]*?renderConnectForm\(\{ apiUrl: profile\.apiUrl/,
-    "network failures must restore an actionable connection form",
+    failurePath,
+    /const authenticationFailed = err\.status === 401 \|\| err\.status === 403;[\s\S]*?if \(authenticationFailed\) clearConfigWithWarning\(\);/,
+    "authentication failures must clear the active connection after polling stops",
+  );
+  assert.match(
+    failurePath,
+    /markDisconnected\(\{ clearWriteAccess: authenticationFailed \}\);[\s\S]*?renderConnectForm\(\{ apiUrl: profile\.apiUrl/,
+    "failures must expose disconnected state and restore an actionable connection form",
   );
 });
 
@@ -378,7 +392,7 @@ test("hashrate chart preserves its aspect ratio on narrow and wide containers", 
 
 test("profile reconnect stops old polling before requesting the new profile", () => {
   const source = read("src/main.js");
-  const start = source.indexOf("const reconnectProfile = async profile =>");
+  const start = source.indexOf("async function reconnectProfile(profile, overlay = null) {");
   const requestAt = source.indexOf('const summaryPromise = request("/1/summary")', start);
   const stopAt = source.indexOf("stopAutoRefresh();", start);
   assert.ok(start >= 0 && stopAt > start && stopAt < requestAt);

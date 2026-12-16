@@ -209,6 +209,7 @@ test("profiles can be created, updated, selected, and deleted without losing oth
     loadActiveProfileId,
     deleteProfile,
     getActiveProfile,
+    getConfig,
   } = await import("../src/storage.js");
 
   saveProfile({
@@ -235,6 +236,8 @@ test("profiles can be created, updated, selected, and deleted without losing oth
   assert.equal(selected.name, "Main");
   assert.equal(loadActiveProfileId(), "proxy-a");
   assert.equal(getActiveProfile().apiUrl, "https://main.example:8080");
+  assert.equal(getConfig().apiUrl, "https://main.example:8080");
+  assert.equal(getConfig().apiToken, "a", "selecting a profile must replace the remembered live config");
 
   const deleted = deleteProfile("proxy-a");
   assert.equal(deleted, true);
@@ -353,6 +356,21 @@ test("missing session token for a profile named constructor does not inherit Obj
 
   globalThis.sessionStorage.setItem("xmrig_proxy_session_tokens", "{}");
   assert.equal(loadProfiles()[0].apiToken, "");
+});
+
+test("reserved new-profile sentinel cannot be saved or imported as a profile ID", async () => {
+  const { saveProfile, parseProfilesImportJson } = await import("../src/storage.js");
+  const profile = {
+    id: "__new__", name: "Reserved", apiUrl: "https://reserved.example",
+    apiToken: "token", remember: true, refreshInterval: 10,
+  };
+
+  assert.equal(saveProfile(profile), null);
+  assert.throws(() => parseProfilesImportJson(JSON.stringify({
+    format: "xmrig-proxy-dashboard-profile-bundle",
+    version: 1,
+    profiles: [profile],
+  })), /ID 无效/);
 });
 
 test("special profile IDs remain ordinary own keys when tokens are removed", async () => {
@@ -1186,6 +1204,76 @@ test("profile import merges by ID and atomically rolls back a failed storage wri
   assert.equal(globalThis.sessionStorage.getItem("xmrig_proxy_session_tokens"), beforeTokens);
 });
 
+
+test("profile interval saves preserve live credentials after a same-ID import", async () => {
+  globalThis.localStorage = new MemoryStorage();
+  globalThis.sessionStorage = new MemoryStorage();
+  const {
+    saveProfile, importProfiles, getActiveProfile, getConfig, loadConfig,
+  } = await import("../src/storage.js");
+  const live = {
+    id: "active-id", name: "Live", apiUrl: "https://live.example",
+    apiToken: "live-token", remember: true, refreshInterval: 10,
+  };
+  const imported = {
+    id: "active-id", name: "Imported", apiUrl: "https://imported.example",
+    apiToken: "imported-token", remember: true, refreshInterval: 20,
+  };
+  saveProfile(live);
+  importProfiles([imported]);
+  assert.equal(loadConfig().apiUrl, live.apiUrl);
+  assert.equal(getConfig().apiUrl, live.apiUrl);
+  assert.equal(getConfig().apiToken, live.apiToken);
+
+  const saved = saveProfile(
+    { ...getActiveProfile(), refreshInterval: 30 },
+    { activate: false },
+  );
+
+  assert.equal(saved.refreshInterval, 30);
+  assert.equal(getActiveProfile().apiUrl, imported.apiUrl);
+  assert.equal(getActiveProfile().apiToken, imported.apiToken);
+  assert.equal(getActiveProfile().refreshInterval, 30);
+  assert.equal(loadConfig().refreshInterval, live.refreshInterval);
+  assert.equal(getConfig().refreshInterval, live.refreshInterval);
+
+  const updated = saveProfile(
+    { ...getActiveProfile(), refreshInterval: 60 },
+    { activate: false, updateLiveRefreshInterval: true },
+  );
+
+  assert.equal(updated.refreshInterval, 60);
+  assert.equal(getActiveProfile().apiUrl, imported.apiUrl);
+  assert.equal(getActiveProfile().apiToken, imported.apiToken);
+  assert.equal(getActiveProfile().refreshInterval, 60);
+  for (const config of [loadConfig(), getConfig()]) {
+    assert.equal(config.apiUrl, live.apiUrl);
+    assert.equal(config.apiToken, live.apiToken);
+    assert.equal(config.refreshInterval, 60);
+  }
+
+  const persistent = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: key => persistent.getItem(key),
+    removeItem: key => persistent.removeItem(key),
+    setItem(key, value) {
+      if (key === "xmrig_proxy_config") throw new DOMException("quota exceeded", "QuotaExceededError");
+      persistent.setItem(key, value);
+    },
+    clear: () => persistent.clear(),
+  };
+  try {
+    assert.equal(saveProfile(
+      { ...getActiveProfile(), refreshInterval: 90 },
+      { activate: false, updateLiveRefreshInterval: true },
+    ), null);
+  } finally {
+    globalThis.localStorage = persistent;
+  }
+  assert.equal(getActiveProfile().refreshInterval, 60);
+  assert.equal(getConfig().apiUrl, live.apiUrl);
+  assert.equal(getConfig().refreshInterval, 60);
+});
 
 test("persistent-only profile imports work when sessionStorage is blocked", async () => {
   globalThis.localStorage = new MemoryStorage();

@@ -193,7 +193,7 @@ function normalizeProfile(profile) {
   if (typeof profile.name === "string"
       && (profile.name.length > MAX_PROFILE_NAME_LENGTH || /[\u0000-\u001F\u007F]/.test(profile.name))) return null;
   const id = typeof profile.id === "string" && profile.id.trim()
-      && !/[\u0000-\u001F\u007F]/.test(profile.id) ? profile.id.trim() : null;
+      && profile.id.trim() !== "__new__" && !/[\u0000-\u001F\u007F]/.test(profile.id) ? profile.id.trim() : null;
   if (!id) return null;
   const name = typeof profile.name === "string" && profile.name.trim() ? profile.name.trim() : "Proxy";
   const refreshInterval = Math.min(120, Math.max(1, Math.trunc(Number(profile.refreshInterval) || 10)));
@@ -295,8 +295,17 @@ export function getProfileById(id) {
     : { status: "not-found", profile: null };
 }
 
-/** Save or update one Proxy profile and make it active. */
-export function saveProfile(profile) {
+/**
+ * Save or update one Proxy profile, optionally making it the live connection.
+ * @param {object} profile profile fields to normalize and persist
+ * @param {{activate?: boolean, updateLiveRefreshInterval?: boolean}} [options]
+ * activate=false leaves the live connection untouched unless
+ * updateLiveRefreshInterval=true, which updates only its polling interval.
+ */
+export function saveProfile(
+  profile,
+  { activate = true, updateLiveRefreshInterval = false } = {},
+) {
   if (!profile || typeof profile !== "object") return null;
   const normalized = normalizeProfile({
     ...profile,
@@ -352,11 +361,21 @@ export function saveProfile(profile) {
     if (!restore()) storageRecoveryWarningPending = true;
     return null;
   }
-  if (!saveConfig(normalized)) {
+  if (!activate && updateLiveRefreshInterval) {
+    const liveConfig = loadConfig();
+    if (liveConfig && !saveConfig({
+      ...liveConfig,
+      refreshInterval: normalized.refreshInterval,
+    })) {
+      if (!restore()) storageRecoveryWarningPending = true;
+      return null;
+    }
+  }
+  if (activate && !saveConfig(normalized)) {
     if (!restore()) storageRecoveryWarningPending = true;
     return null;
   }
-  if (!safeSet("local", ACTIVE_PROFILE_KEY, normalized.id)) {
+  if (activate && !safeSet("local", ACTIVE_PROFILE_KEY, normalized.id)) {
     if (!restore()) storageRecoveryWarningPending = true;
     return null;
   }
@@ -794,8 +813,9 @@ function writeWriteAccessMap(map) {
  * @returns {{apiUrl:string, apiToken:string, remember:boolean, refreshInterval:number}|null}
  */
 export function getConfig() {
-  const active = getActiveProfile();
-  return active || loadConfig();
+  // The saved connection is authoritative: importing or editing an active
+  // profile must not silently replace credentials used by the next request.
+  return loadConfig() || getActiveProfile();
 }
 
 // The export is a local download only. It intentionally contains connection
@@ -836,7 +856,7 @@ function validateImportedProfiles(value) {
     const refreshInterval = profile.refreshInterval;
 
     if (typeof id !== "string" || id !== id.trim() || !id
-        || id.length > 128 || /[\u0000-\u001F\u007F]/.test(id)) {
+        || id === "__new__" || id.length > 128 || /[\u0000-\u001F\u007F]/.test(id)) {
       throw new ProfileBundleValidationError("第 " + number + " 个配置的 ID 无效");
     }
     if (seen.has(id)) throw new ProfileBundleValidationError("导入文件包含重复的配置 ID");
