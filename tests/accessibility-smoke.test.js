@@ -58,6 +58,7 @@ function renderConnectForm({ config = null, prefill = {} } = {}) {
     getConfig: () => config,
     handleConnect() {},
     latestSummaryData: null,
+    syncHeaderControls() {},
   };
   runInNewContext(`${main.slice(start, end)}\nthis.render = renderConnectForm;`, context);
   context.render(prefill);
