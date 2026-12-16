@@ -146,7 +146,7 @@ test("renderSessionHashrateTrend filters samples by time range", t => {
   const now = Date.now();
   const samples = [
     { timestamp: now - 7200000, hashrate: 5, hashrates: [5,0,0,0,0,0], miners: 1, workers: 1 }, // 2h ago
-    { timestamp: now - 3600000, hashrate: 10, hashrates: [10,0,0,0,0,0], miners: 1, workers: 1 }, // 1h ago
+    { timestamp: now - 3540000, hashrate: 10, hashrates: [10,0,0,0,0,0], miners: 1, workers: 1 }, // 59m ago
     { timestamp: now - 1800000, hashrate: 15, hashrates: [15,0,0,0,0,0], miners: 1, workers: 1 }, // 30m ago
   ];
   // 1h range -> only last two
