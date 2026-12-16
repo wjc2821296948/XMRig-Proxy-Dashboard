@@ -101,13 +101,13 @@ html[data-locale="en"]:not([data-locale-ready="true"]) body {
   --accent-blue-light: #6b8af0;
   --accent-purple: #8a6bcf;
 
-  /* Chart palette in light theme — keep hues but ensure readable on cream */
-  --chart-blue: #4a6bd6;
-  --chart-purple: #8a6bcf;
-  --chart-cyan: #2c8aa3;
-  --chart-green: #2f9d6e;
-  --chart-yellow: #c08a2c;
-  --chart-red: #d24a4a;
+  /* Validated categorical palette; fixed order is shared with CHART_COLORS. */
+  --chart-blue: #2a78d6;
+  --chart-cyan: #1baf7a;
+  --chart-yellow: #eda100;
+  --chart-green: #008300;
+  --chart-purple: #4a3aa7;
+  --chart-red: #e34948;
 
   /* Text on accent backgrounds for light theme */
   --text-on-accent-copper: #fff;
@@ -117,17 +117,14 @@ html[data-locale="en"]:not([data-locale-ready="true"]) body {
   --text-on-accent-blue: #fff;
 }
 
-/* Default chart palette — also picked up by [data-theme="dark"] which
-   inherits from :root. main.js references these via var(--chart-*)
-   Hues chosen so adjacent points in the 6-step sequence are
-   distinguishable at small size on the indigo canvas. */
+/* Dark steps of the validated categorical palette, inherited by dark theme. */
 :root {
-  --chart-blue: #6b8af0;
-  --chart-purple: #a78bfa;
-  --chart-cyan: #5ec8d4;
-  --chart-green: #3ddc97;
-  --chart-yellow: #f0b94a;
-  --chart-red: #f06b6b;
+  --chart-blue: #3987e5;
+  --chart-cyan: #199e70;
+  --chart-yellow: #c98500;
+  --chart-green: #008300;
+  --chart-purple: #9085e9;
+  --chart-red: #e66767;
 }
 
 /* Theme transition: limited to elements that visibly swap color when the
@@ -1967,13 +1964,11 @@ body.has-custom-background {
 }
 .history-chart-line {
   fill: none;
-  stroke: var(--accent-copper);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 .history-chart-point {
-  fill: var(--accent-copper);
   stroke: var(--bg-card);
   stroke-width: 1.5;
 }
@@ -2055,6 +2050,14 @@ body.has-custom-background {
   width: 14px;
   height: 14px;
   accent-color: var(--accent-copper);
+}
+
+.chart-series-swatch {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--series-color);
 }
 
 .chart-controls .input-field-sm {

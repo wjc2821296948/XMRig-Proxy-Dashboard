@@ -98,15 +98,21 @@ const statusTracker = createStatusTracker();
 const CHART_SERIES_KEY = "chartSeriesVisibility";
 const CHART_TIME_RANGE_KEY = "chartTimeRange";
 let chartSeriesVisibility = [true, true, true, true, true, true]; // 10s, 1m, 15m, 1h, 12h, 24h
-let chartTimeRangeMs = 3600000; // default 1h
-// Time range options aligned with actual session sample capacity (max 30 samples).
-// Removed 7d option: it implies a week of history that this session-local store cannot provide.
+let chartTimeRangeMs = 0; // Default: every sample retained for this session.
+// Thirty samples cover at least 30 seconds even at the fastest 1s refresh interval.
 const TIME_RANGE_OPTIONS = [
-  { value: 3600000, label: "1h" },
-  { value: 21600000, label: "6h" },
-  { value: 86400000, label: "24h" },
+  { value: 0, label: "全部会话" },
+  { value: 30000, label: "30s" },
 ];
 const SERIES_LABELS = ["10s", "1m", "15m", "1h", "12h", "24h"];
+const CHART_COLORS = [
+  "var(--chart-blue)",
+  "var(--chart-cyan)",
+  "var(--chart-yellow)",
+  "var(--chart-green)",
+  "var(--chart-purple)",
+  "var(--chart-red)",
+];
 
 /**
  * Load chart series visibility and time range from sessionStorage.
@@ -117,14 +123,14 @@ function loadChartState() {
     const series = sessionStorage.getItem(CHART_SERIES_KEY);
     if (series) {
       const parsed = JSON.parse(series);
-      if (Array.isArray(parsed) && parsed.length === 6) {
-        chartSeriesVisibility = parsed.map(v => Boolean(v));
+      if (Array.isArray(parsed) && parsed.length === 6 && parsed.every(value => typeof value === "boolean")) {
+        chartSeriesVisibility = [...parsed];
       }
     }
     const timeRange = sessionStorage.getItem(CHART_TIME_RANGE_KEY);
     if (timeRange) {
-      const parsed = parseInt(timeRange, 10);
-      if (Number.isFinite(parsed) && parsed > 0) {
+      const parsed = Number(timeRange);
+      if (TIME_RANGE_OPTIONS.some(option => option.value === parsed)) {
         chartTimeRangeMs = parsed;
       }
     }
@@ -910,7 +916,7 @@ async function handleConnect() {
  * Render a small trend chart from the bounded session-local metric samples.
  * All chart coordinates come from validated numeric samples.
  */
-function renderSessionHashrateTrend(samples, visibleSeries = [true, true, true, true, true, true], timeRangeMs = 3600000) {
+function renderSessionHashrateTrend(samples, visibleSeries = [true, true, true, true, true, true], timeRangeMs = 0) {
   if (!Array.isArray(samples) || samples.length === 0) {
     return '<p class="history-empty">等待有效的算力采样…</p>';
   }
@@ -990,14 +996,7 @@ function renderSessionHashrateTrend(samples, visibleSeries = [true, true, true, 
     });
   });
 
-  const chartColors = [
-    "var(--chart-blue)",
-    "var(--chart-purple)",
-    "var(--chart-cyan)",
-    "var(--chart-green)",
-    "var(--chart-yellow)",
-    "var(--chart-red)",
-  ];
+  const chartColors = CHART_COLORS;
 
   return `
     <svg class="session-hashrate-trend" viewBox="0 0 ${width} ${height}" role="img"
@@ -1148,8 +1147,8 @@ function initHistoryChartControls() {
   const timeRangeSelect = document.getElementById("chartTimeRange");
   if (timeRangeSelect) {
     timeRangeSelect.addEventListener("change", () => {
-      const value = parseInt(timeRangeSelect.value, 10);
-      if (Number.isFinite(value) && value > 0) {
+      const value = Number(timeRangeSelect.value);
+      if (TIME_RANGE_OPTIONS.some(option => option.value === value)) {
         chartTimeRangeMs = value;
         saveChartTimeRange();
         rerenderHistoryChart();
@@ -1254,14 +1253,7 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
 
   // Color palette for different time periods — pulled from CSS variables
   // so light theme and any future theme can override them in one place.
-  const chartColors = [
-    "var(--chart-blue)",
-    "var(--chart-purple)",
-    "var(--chart-cyan)",
-    "var(--chart-green)",
-    "var(--chart-yellow)",
-    "var(--chart-red)",
-  ];
+  const chartColors = CHART_COLORS;
 
   // Line chart data points for SVG
   const chartVPWidth = 1000;
@@ -1377,6 +1369,7 @@ function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
               ${SERIES_LABELS.map((label, i) => `
                 <label class="chart-series-item">
                   <input type="checkbox" value="${i}" ${chartSeriesVisibility[i] ? "checked" : ""}>
+                  <span class="chart-series-swatch" style="--series-color:${CHART_COLORS[i]}" aria-hidden="true"></span>
                   <span>${label}</span>
                 </label>
               `).join("")}

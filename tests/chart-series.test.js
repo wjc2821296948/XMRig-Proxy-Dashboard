@@ -82,10 +82,10 @@ function createChartContext() {
 test("loadChartState restores series visibility and time range from sessionStorage", t => {
   const { ctx, sessionStorage } = createChartContext();
   sessionStorage.setItem("chartSeriesVisibility", JSON.stringify([true, false, true, false, true, false]));
-  sessionStorage.setItem("chartTimeRange", "21600000");
+  sessionStorage.setItem("chartTimeRange", "30000");
   runInContext("chartApi.loadChartState();", ctx);
-  assert.deepEqual(ctx.chartApi.getSeries(), [true, false, true, false, true, false]);
-  assert.equal(ctx.chartApi.getTimeRange(), 21600000);
+  assert.deepEqual(Array.from(ctx.chartApi.getSeries()), [true, false, true, false, true, false]);
+  assert.equal(ctx.chartApi.getTimeRange(), 30000);
 });
 
 test("loadChartState ignores corrupted sessionStorage values", t => {
@@ -96,7 +96,29 @@ test("loadChartState ignores corrupted sessionStorage values", t => {
   runInContext("chartApi.loadChartState();", ctx);
   // defaults preserved
   assert.strictEqual(JSON.stringify(ctx.chartApi.getSeries()), JSON.stringify([true, true, true, true, true, true]));
-  assert.strictEqual(ctx.chartApi.getTimeRange(), 3600000);
+  assert.strictEqual(ctx.chartApi.getTimeRange(), 0);
+});
+
+test("loadChartState rejects non-boolean series entries instead of coercing them", t => {
+  const { ctx, sessionStorage } = createChartContext();
+  sessionStorage.setItem("chartSeriesVisibility", JSON.stringify(["false", false, true, true, true, true]));
+  runInContext("chartApi.loadChartState();", ctx);
+  assert.deepEqual(Array.from(ctx.chartApi.getSeries()), [true, true, true, true, true, true]);
+});
+
+test("loadChartState accepts only the supported all-session and 30-second ranges", t => {
+  for (const [stored, expected] of [["0", 0], ["30000", 30000], ["3600000", 0], ["86400000", 0], ["-1", 0]]) {
+    const { ctx, sessionStorage } = createChartContext();
+    sessionStorage.setItem("chartTimeRange", stored);
+    runInContext("chartApi.loadChartState();", ctx);
+    assert.equal(ctx.chartApi.getTimeRange(), expected, `stored range ${stored}`);
+  }
+});
+
+test("time range options are limited to coverage the session store can provide", t => {
+  const { ctx } = createChartContext();
+  const options = runInContext("TIME_RANGE_OPTIONS.map(option => option.value)", ctx);
+  assert.deepEqual(Array.from(options), [0, 30000]);
 });
 
 test("renderSessionHashrateTrend produces six separate series lines when hashrates present", t => {
@@ -134,11 +156,39 @@ test("renderSessionHashrateTrend hides series lines when visibility is false", t
   const svg = runInContext(`chartApi.renderSessionHashrateTrend(${JSON.stringify(samples)}, ${JSON.stringify(hidden)}, 0)`, ctx);
   // Only visible series have stroke attributes
   assert.match(svg, /var\(--chart-blue\)/);
-  assert.doesNotMatch(svg, /var\(--chart-purple\)/);
-  assert.match(svg, /var\(--chart-cyan\)/);
+  assert.match(svg, /var\(--chart-purple\)/);
+  assert.doesNotMatch(svg, /var\(--chart-cyan\)/);
   assert.doesNotMatch(svg, /var\(--chart-green\)/);
   assert.match(svg, /var\(--chart-yellow\)/);
   assert.doesNotMatch(svg, /var\(--chart-red\)/);
+});
+
+test("rendered series colors are not overridden by shared chart CSS", t => {
+  const { ctx } = createChartContext();
+  const samples = [
+    { timestamp: 1000, hashrate: 10, hashrates: [10, 20, 30, 40, 50, 60], miners: 1, workers: 1 },
+    { timestamp: 2000, hashrate: 15, hashrates: [15, 25, 35, 45, 55, 65], miners: 1, workers: 1 },
+  ];
+  const svg = runInContext(`chartApi.renderSessionHashrateTrend(${JSON.stringify(samples)}, [true,true,true,true,true,true], 0)`, ctx);
+  const colors = ["blue", "purple", "cyan", "green", "yellow", "red"];
+  for (const color of colors) {
+    assert.ok(svg.includes(`stroke="var(--chart-${color})"`), `${color} line`);
+    assert.ok(svg.includes(`fill="var(--chart-${color})"`), `${color} point`);
+  }
+
+  const css = read("styles.css");
+  const lineRule = css.match(/\.history-chart-line\s*\{[^}]*\}/s)?.[0];
+  const pointRule = css.match(/\.history-chart-point\s*\{[^}]*\}/s)?.[0];
+  assert.ok(lineRule && pointRule, "shared chart rules must exist");
+  assert.doesNotMatch(lineRule, /stroke\s*:/);
+  assert.doesNotMatch(pointRule, /fill\s*:/);
+});
+
+test("series legend uses the same validated fixed palette as chart marks", () => {
+  assert.match(mainSource, /const CHART_COLORS = \[\s*"var\(--chart-blue\)",\s*"var\(--chart-cyan\)",\s*"var\(--chart-yellow\)",\s*"var\(--chart-green\)",\s*"var\(--chart-purple\)",\s*"var\(--chart-red\)",\s*\]/);
+  assert.match(mainSource, /class="chart-series-swatch" style="--series-color:\$\{CHART_COLORS\[i\]\}" aria-hidden="true"><\/span>/);
+  const css = read("styles.css");
+  assert.match(css, /\.chart-series-swatch\s*\{[^}]*background:\s*var\(--series-color\)/s);
 });
 
 test("renderSessionHashrateTrend filters samples by time range", t => {
@@ -172,16 +222,16 @@ test("saveChartSeriesVisibility persists toggles", t => {
 
 test("saveChartTimeRange persists selection", t => {
   const { ctx, sessionStorage } = createChartContext();
-  runInContext("chartTimeRangeMs = 86400000; chartApi.saveChartTimeRange();", ctx);
-  assert.equal(sessionStorage.getItem("chartTimeRange"), "86400000");
+  runInContext("chartTimeRangeMs = 30000; chartApi.saveChartTimeRange();", ctx);
+  assert.equal(sessionStorage.getItem("chartTimeRange"), "30000");
 });
 
 test("direct state mutation reflects in getters", t => {
   const { ctx } = createChartContext();
   // mutate internal state directly
-  runInContext("chartSeriesVisibility[1] = false; chartTimeRangeMs = 86400000;", ctx);
+  runInContext("chartSeriesVisibility[1] = false; chartTimeRangeMs = 30000;", ctx);
   assert.strictEqual(JSON.stringify(ctx.chartApi.getSeries()), JSON.stringify([true, false, true, true, true, true]));
-  assert.strictEqual(ctx.chartApi.getTimeRange(), 86400000);
+  assert.strictEqual(ctx.chartApi.getTimeRange(), 30000);
 });
 
 test("rerenderHistoryChart disposes uPlot and updates button/status when filters change", () => {
@@ -205,7 +255,7 @@ test("rerenderHistoryChart disposes uPlot and updates button/status when filters
   assert.match(rerenderBody, /status\.textContent = "当前使用轻量 SVG 图表。"/);
 });
 
-test("history chart markers include data-sample-index for keyboard shortcut compatibility", () => {
+test("history chart markers retain their source sample index", () => {
   const main = read("src/main.js");
   const renderStart = main.indexOf("function renderSessionHashrateTrend");
   const renderEnd = main.indexOf("/* ==========================================================================", renderStart);
@@ -213,7 +263,7 @@ test("history chart markers include data-sample-index for keyboard shortcut comp
   assert.notEqual(renderEnd, -1);
   const renderBody = main.slice(renderStart, renderEnd);
 
-  // Markers must include sampleIndex for #247 keyboard shortcut highlighting
+  // Markers retain sampleIndex so each point stays tied to its source sample.
   assert.match(renderBody, /sampleIndex,/);
   assert.match(renderBody, /data-sample-index="\$\{point\.sampleIndex\}"/);
 });
