@@ -146,7 +146,10 @@ function createHeaderHarness({
   };
 }
 
-function loadReconnect({ request, events, toasts, forms, disconnects, probeWriteAccess, renderDashboard }) {
+function loadReconnect({
+  request, events, toasts, forms, disconnects, probeWriteAccess, renderDashboard,
+  extraContext = {}, extraSource = "", returnContext = false,
+}) {
   const start = mainSource.indexOf("async function reconnectProfile(profile, overlay = null) {");
   const end = mainSource.indexOf("\nfunction profileRowHtml(", start);
   assert.ok(start >= 0 && end > start, "shared reconnectProfile must be extractable");
@@ -171,8 +174,10 @@ function loadReconnect({ request, events, toasts, forms, disconnects, probeWrite
     clearConfigWithWarning: () => { events.push("clear-config"); },
     markDisconnected: options => { disconnects.push({ clearWriteAccess: options.clearWriteAccess }); },
     renderConnectForm: prefill => { forms.push({ ...prefill }); },
+    ...extraContext,
   };
-  return vm.runInNewContext(`(${mainSource.slice(start, end)})`, context);
+  vm.runInNewContext(`${mainSource.slice(start, end)}\n${extraSource}`, context);
+  return returnContext ? context : context.reconnectProfile;
 }
 
 function createReconnectHarness(error = null) {
@@ -509,6 +514,292 @@ test("stale reconnect probe cannot restart polling or overwrite newer success st
   assert.equal(events.filter(event => event === "probe-result").length, 1);
   assert.equal(events.filter(event => event === "start").length, 1);
   assert.equal(toasts.at(-1).message, "已切换到 Proxy A");
+});
+
+test("explicit logout invalidates a pending reconnect", async () => {
+  const events = [];
+  const toasts = [];
+  const forms = [];
+  const disconnects = [];
+  const summary = deferred();
+  const probe = deferred();
+  let logoutHandler;
+  const logoutStart = mainSource.indexOf('document.getElementById("logoutBtn").addEventListener("click", () => {');
+  const logoutEnd = mainSource.indexOf("\n  const saveAlertSettingsButton", logoutStart);
+  assert.ok(logoutStart >= 0 && logoutEnd > logoutStart, "logout handler must be extractable");
+
+  const context = loadReconnect({
+    request: () => summary.promise,
+    probeWriteAccess: () => probe.promise,
+    events, toasts, forms, disconnects,
+    extraSource: mainSource.slice(logoutStart, logoutEnd),
+    extraContext: {
+      overlay: {},
+      document: {
+        getElementById(id) {
+          assert.equal(id, "logoutBtn");
+          return {
+            addEventListener(type, handler) {
+              assert.equal(type, "click");
+              logoutHandler = handler;
+            },
+          };
+        },
+      },
+      closeModePicker: () => { events.push("close-mode-picker"); },
+      clearConfigWithWarning: () => { events.push("clear-config"); return true; },
+    },
+    returnContext: true,
+  });
+
+  const pending = context.reconnectProfile(profileB);
+  assert.equal(typeof logoutHandler, "function");
+  logoutHandler();
+  summary.resolve({ worker_id: "stale-after-logout" });
+  probe.resolve("unrestricted");
+  await pending;
+
+  assert.deepEqual(events.filter(event => event.startsWith("render:")), []);
+  assert.equal(events.includes("probe-result"), false);
+  assert.equal(events.includes("start"), false);
+  assert.equal(forms.length, 1);
+  assert.deepEqual(disconnects, [{ clearWriteAccess: true }]);
+  assert.equal(toasts.at(-1).message, "已登出当前连接；已保存的 Proxy 配置及其记住的凭据仍保留");
+});
+
+test("accepted manual connection invalidates a pending reconnect", async () => {
+  const events = [];
+  const toasts = [];
+  const forms = [];
+  const disconnects = [];
+  const summaries = [deferred(), deferred()];
+  const probes = [deferred(), deferred()];
+  let requestIndex = 0;
+  let probeIndex = 0;
+  const inputs = {
+    apiUrlInput: { value: "https://manual.example/1/summary" },
+    apiTokenInput: { value: "manual-token" },
+    rememberMe: { checked: true },
+    connectBtn: { disabled: false, textContent: "连接" },
+  };
+  const connectStart = mainSource.indexOf("async function handleConnect() {");
+  const connectEnd = mainSource.indexOf("\n/**", connectStart);
+  assert.ok(connectStart >= 0 && connectEnd > connectStart, "manual connect handler must be extractable");
+
+  const context = loadReconnect({
+    request: () => summaries[requestIndex++].promise,
+    probeWriteAccess: () => probes[probeIndex++].promise,
+    events, toasts, forms, disconnects,
+    extraSource: mainSource.slice(connectStart, connectEnd),
+    extraContext: {
+      connectPending: false,
+      els: { dashboard: {}, statusBadge: {} },
+      document: { getElementById: id => inputs[id] || null },
+      getApiUrlValidationError: () => null,
+      showApiUrlValidationError: () => {},
+      getActiveProfile: () => null,
+      loadProfiles: () => [],
+      saveProfile: profile => ({ ...profile, id: "manual" }),
+      storageFailureMessage: message => message,
+    },
+    returnContext: true,
+  });
+
+  const stale = context.reconnectProfile(profileB);
+  const current = context.handleConnect();
+  summaries[1].resolve({ worker_id: "manual-proxy" });
+  probes[1].resolve("restricted");
+  await current;
+  summaries[0].resolve({ worker_id: "stale-proxy" });
+  probes[0].resolve("unrestricted");
+  await stale;
+
+  assert.deepEqual(
+    events.filter(event => event.startsWith("render:")),
+    ["render:manual-proxy"],
+  );
+  assert.equal(events.filter(event => event === "start").length, 1);
+  assert.equal(events.includes("probe-result"), true);
+  assert.equal(toasts.at(-1).message, "连接成功");
+  assert.equal(toasts.some(toast => toast.message === "已切换到 Proxy B"), false);
+});
+
+for (const stage of ["summary", "probe"]) {
+  test(`logout makes a pending manual ${stage} completion inert`, async () => {
+    const events = [];
+    const toasts = [];
+    const forms = [];
+    const disconnects = [];
+    const summary = deferred();
+    const probe = deferred();
+    const rendered = deferred();
+    let logoutHandler;
+    const inputs = {
+      apiUrlInput: { value: "https://manual.example/1/summary" },
+      apiTokenInput: { value: "manual-token" },
+      rememberMe: { checked: true },
+      connectBtn: { disabled: false, textContent: "连接" },
+      logoutBtn: {
+        addEventListener(type, handler) {
+          assert.equal(type, "click");
+          logoutHandler = handler;
+        },
+      },
+    };
+    const connectStart = mainSource.indexOf("async function handleConnect() {");
+    const connectEnd = mainSource.indexOf("\n/**", connectStart);
+    const logoutStart = mainSource.indexOf('document.getElementById("logoutBtn").addEventListener("click", () => {');
+    const logoutEnd = mainSource.indexOf("\n  const saveAlertSettingsButton", logoutStart);
+    assert.ok(connectStart >= 0 && connectEnd > connectStart, "manual connect handler must be extractable");
+    assert.ok(logoutStart >= 0 && logoutEnd > logoutStart, "logout handler must be extractable");
+
+    const context = loadReconnect({
+      request: () => summary.promise,
+      probeWriteAccess: () => probe.promise,
+      events, toasts, forms, disconnects,
+      renderDashboard: data => {
+        events.push(`render:${data.worker_id}`);
+        rendered.resolve();
+      },
+      extraSource: `${mainSource.slice(connectStart, connectEnd)}\n${mainSource.slice(logoutStart, logoutEnd)}`,
+      extraContext: {
+        overlay: {},
+        connectPending: false,
+        els: { dashboard: {}, statusBadge: {} },
+        document: { getElementById: id => inputs[id] || null },
+        getApiUrlValidationError: () => null,
+        showApiUrlValidationError: () => {},
+        getActiveProfile: () => null,
+        loadProfiles: () => [],
+        saveProfile: profile => ({ ...profile, id: "manual" }),
+        storageFailureMessage: message => message,
+        closeModePicker: () => { events.push("close-mode-picker"); },
+        clearConfigWithWarning: () => { events.push("clear-config"); return true; },
+      },
+      returnContext: true,
+    });
+
+    const pending = context.handleConnect();
+    if (stage === "probe") {
+      summary.resolve({ worker_id: "manual-before-logout" });
+      await rendered.promise;
+    }
+    assert.equal(typeof logoutHandler, "function");
+    logoutHandler();
+    const eventCountAfterLogout = events.length;
+    if (stage === "summary") summary.resolve({ worker_id: "stale-after-logout" });
+    probe.resolve("unrestricted");
+    await pending;
+
+    assert.deepEqual(events.slice(eventCountAfterLogout), []);
+    assert.equal(forms.length, 1);
+    assert.deepEqual(disconnects, [{ clearWriteAccess: true }]);
+    assert.equal(toasts.at(-1).message, "已登出当前连接；已保存的 Proxy 配置及其记住的凭据仍保留");
+  });
+}
+
+test("stale manual authentication failure cannot clear a newer reconnect", async () => {
+  const events = [];
+  const toasts = [];
+  const forms = [];
+  const disconnects = [];
+  const summaries = [deferred(), deferred()];
+  const probes = [deferred(), deferred()];
+  let requestIndex = 0;
+  let probeIndex = 0;
+  const inputs = {
+    apiUrlInput: { value: "https://manual.example/1/summary" },
+    apiTokenInput: { value: "manual-token" },
+    rememberMe: { checked: true },
+    connectBtn: { disabled: false, textContent: "连接" },
+  };
+  const connectStart = mainSource.indexOf("async function handleConnect() {");
+  const connectEnd = mainSource.indexOf("\n/**", connectStart);
+  assert.ok(connectStart >= 0 && connectEnd > connectStart, "manual connect handler must be extractable");
+
+  const context = loadReconnect({
+    request: () => summaries[requestIndex++].promise,
+    probeWriteAccess: () => probes[probeIndex++].promise,
+    events, toasts, forms, disconnects,
+    extraSource: mainSource.slice(connectStart, connectEnd),
+    extraContext: {
+      connectPending: false,
+      els: { dashboard: {}, statusBadge: {} },
+      document: { getElementById: id => inputs[id] || null },
+      getApiUrlValidationError: () => null,
+      showApiUrlValidationError: () => {},
+      getActiveProfile: () => null,
+      loadProfiles: () => [],
+      saveProfile: profile => ({ ...profile, id: "manual" }),
+      storageFailureMessage: message => message,
+    },
+    returnContext: true,
+  });
+
+  const stale = context.handleConnect();
+  const current = context.reconnectProfile(profileB);
+  summaries[1].resolve({ worker_id: "new-reconnect" });
+  probes[1].resolve("restricted");
+  await current;
+  summaries[0].reject(Object.assign(new Error("stale manual unauthorized"), { status: 401 }));
+  probes[0].resolve("unrestricted");
+  await stale;
+
+  assert.equal(events.includes("clear-config"), false);
+  assert.equal(forms.length, 0);
+  assert.deepEqual(disconnects, []);
+  assert.deepEqual(
+    events.filter(event => event.startsWith("render:")),
+    ["render:new-reconnect"],
+  );
+  assert.equal(events.filter(event => event === "start").length, 1);
+  assert.equal(toasts.at(-1).message, "已切换到 Proxy B");
+});
+
+test("authentication-driven disconnect invalidates a pending reconnect", async () => {
+  const events = [];
+  const toasts = [];
+  const forms = [];
+  const disconnects = [];
+  const summary = deferred();
+  const probe = deferred();
+  const authenticationError = Object.assign(new Error("expired"), { status: 401 });
+  const fetchStart = mainSource.indexOf("async function fetchAndRender() {");
+  const fetchEnd = mainSource.indexOf("\nfunction startAutoRefresh()", fetchStart);
+  assert.ok(fetchStart >= 0 && fetchEnd > fetchStart, "refresh handler must be extractable");
+
+  const context = loadReconnect({
+    request: (path, options = {}) => options.signal
+      ? Promise.reject(authenticationError)
+      : summary.promise,
+    probeWriteAccess: () => probe.promise,
+    events, toasts, forms, disconnects,
+    extraSource: mainSource.slice(fetchStart, fetchEnd),
+    extraContext: {
+      AbortController,
+      fetchAbortController: null,
+      processLocalAlerts: () => {},
+      saveOfflineSnapshot: () => {},
+      loadActiveProfileId: () => profileB.id,
+      loadOfflineSnapshot: () => null,
+    },
+    returnContext: true,
+  });
+
+  const pending = context.reconnectProfile(profileB);
+  const refresh = await context.fetchAndRender();
+  assert.equal(refresh.status, "failed");
+  assert.equal(refresh.notified, true);
+  summary.resolve({ worker_id: "stale-after-expiry" });
+  probe.resolve("unrestricted");
+  await pending;
+
+  assert.deepEqual(events.filter(event => event.startsWith("render:")), []);
+  assert.equal(events.includes("probe-result"), false);
+  assert.equal(events.includes("start"), false);
+  assert.equal(forms.length, 1);
+  assert.deepEqual(disconnects, [{ clearWriteAccess: true }]);
+  assert.equal(toasts.at(-1).message, "会话过期，请重新登录");
 });
 
 test("compact header selectors have responsive focusable styling", () => {

@@ -918,6 +918,8 @@ async function handleConnect() {
     return;
   }
 
+  // The saved manual connection supersedes any pending profile reconnect.
+  const generation = ++reconnectGeneration;
   syncHeaderControls();
 
   // Show loading skeleton
@@ -936,6 +938,7 @@ async function handleConnect() {
     const summaryPromise  = request("/1/summary");
     const probePromise    = probeWriteAccess();
     const data = await summaryPromise;
+    if (generation !== reconnectGeneration) return;
     showToast("连接成功", "success");
     renderDashboard(data);
     // The probe result is persisted so the mode picker does not need to
@@ -943,11 +946,14 @@ async function handleConnect() {
     // it here only to surface non-restricted failures (network/5xx) as a
     // toast — "unknown" still disables the config-mode row but the
     // operator gets a clear reason instead of a silent downgrade.
-    applyProbeResult(await probePromise, /* showUnknownToast */ true);
+    const probeResult = await probePromise;
+    if (generation !== reconnectGeneration) return;
+    applyProbeResult(probeResult, /* showUnknownToast */ true);
     setRibbonConnectState("connected");
     syncModePickerAltRow();
     startAutoRefresh();
   } catch (err) {
+    if (generation !== reconnectGeneration) return;
     // Clear invalid config on auth failure
     if (err.status === 401 || err.status === 403) {
       clearConfigWithWarning();
@@ -1880,6 +1886,7 @@ function openSettingsModal(selectedProfileId = null) {
   });
 
   document.getElementById("logoutBtn").addEventListener("click", () => {
+    reconnectGeneration += 1;
     const cleared = clearConfigWithWarning({ showWarning: false });
     resetStatusTracker(statusTracker);
     markDisconnected({ clearWriteAccess: true });
@@ -2154,6 +2161,7 @@ async function fetchAndRender() {
       return { status: "cancelled" };
     }
     if (err.status === 401 || err.status === 403) {
+      reconnectGeneration += 1;
       clearConfigWithWarning();
       resetStatusTracker(statusTracker);
       // Auth failure invalidates the persisted write flag (the token no
