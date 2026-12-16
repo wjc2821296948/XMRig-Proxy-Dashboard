@@ -44,7 +44,7 @@ import { registerSnapshotExport } from "./snapshot-export.js";
 import { clearMetricHistory, getMetricHistory, recordMetricSample } from "./metrics-history.js";
 import { loadOfflineSnapshot, saveOfflineSnapshot } from "./offline-snapshot.js";
 import { applyLocale, setLocalizedText, translateUiText } from "./i18n-ui.js";
-import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings, alertCooldownSeconds } from "./alert-preferences.js";
+import { loadAlertSettings, readOptionalThresholdInput, saveAlertSettings, alertCooldownSeconds, testAlertRules } from "./alert-preferences.js";
 import { transitionAlertState } from "./alert-rules.js";
 import {
   getBrowserNotificationPermission,
@@ -1049,7 +1049,11 @@ function initSessionHistoryChart(samples) {
    ========================================================================== */
 function renderDashboard(data, { stale = false, cachedAt = null } = {}) {
   disposeAdvancedHistoryChart();
-  latestSummaryData = data;
+  // Only live (non-stale) responses should become the preview's source of truth.
+  // Cached snapshots are for display only and must not be mistaken for real-time data.
+  if (!stale) {
+    latestSummaryData = data;
+  }
   const historySamples = stale
     ? getMetricHistory()
     : recordMetricSample(data, Date.now(), loadActiveProfileId() || "current");
@@ -1452,7 +1456,11 @@ function openSettingsModal(selectedProfileId = null) {
                   <span class="input-hint">同一告警再次触发前的最短间隔；0 表示不等待。</span>
                 </div>
               </div>
-              <button class="btn btn-secondary btn-sm" id="saveAlertSettings" type="button">保存告警设置</button>
+              <div class="alert-settings-actions">
+                <button class="btn btn-secondary btn-sm" id="saveAlertSettings" type="button">保存告警设置</button>
+                <button class="btn btn-secondary btn-sm" id="testAlertSettings" type="button">测试告警规则</button>
+              </div>
+              <div class="alert-preview" id="alertPreview" role="status" aria-live="polite" aria-atomic="true"></div>
               <div class="alert-notification-settings">
                 <div class="checkbox-group">
                   <input type="checkbox" id="enableBrowserAlertNotifications" ${alertSettings.notificationsEnabled && notificationPermission === "granted" ? "checked" : ""} ${notificationPermission === "granted" ? "" : "disabled"}>
@@ -1864,6 +1872,64 @@ function openSettingsModal(selectedProfileId = null) {
       saved ? "本地告警设置已保存" : "本地告警设置保存失败：浏览器存储不可用或空间不足",
       saved ? "success" : "error",
     );
+  });
+
+  const testAlertSettingsButton = document.getElementById("testAlertSettings");
+  const alertPreview = document.getElementById("alertPreview");
+  testAlertSettingsButton.addEventListener("click", async () => {
+    if (testAlertSettingsButton.disabled) return;
+    testAlertSettingsButton.disabled = true;
+    testAlertSettingsButton.setAttribute("aria-busy", "true");
+
+    try {
+      let data = latestSummaryData;
+      // latestSummaryData is null when the last render was a stale cache snapshot.
+      // In that case we must fetch fresh data instead of previewing stale values.
+      if (!data) {
+        showToast("无实时数据（当前为缓存视图），正在获取最新数据...", "info");
+        data = await request("/1/summary");
+      }
+
+      const preferences = loadAlertSettings();
+      const result = testAlertRules(data, preferences, alertTransitionState);
+      const rows = [];
+      const addRow = (message, tone = "muted", summary = false) => {
+        const row = document.createElement("div");
+        row.className = `alert-preview-${tone}${summary ? " alert-preview-summary" : ""}`;
+        row.textContent = message;
+        rows.push(row);
+      };
+
+      if (result.reasons.length === 0) {
+        const hasEnabledRules = [
+          preferences.minimumHashrateKhS,
+          preferences.minimumMiners,
+          preferences.maximumRejectedSharePercent,
+        ].some(threshold => threshold !== null);
+        addRow(hasEnabledRules
+          ? "当前数据无效或不完整，无法评估已启用的告警规则。"
+          : "未启用任何告警规则。");
+      } else {
+        for (const reason of result.reasons) {
+          addRow(reason, reason.includes("将触发") ? "trigger" : "safe");
+        }
+      }
+
+      if (result.wouldTrigger) {
+        addRow("有规则将立即触发。", "trigger", true);
+      }
+      if (result.cooldownRemaining > 0) {
+        const minutes = Math.ceil(result.cooldownRemaining / 60000);
+        addRow(`部分规则仍在冷却，最多剩余 ${minutes} 分钟。`, "muted", true);
+      }
+      addRow("仅预览，不会发送通知或修改告警状态。", "muted", true);
+      alertPreview.replaceChildren(...rows);
+    } catch (err) {
+      showToast("获取数据失败: " + err.message, "error");
+    } finally {
+      testAlertSettingsButton.disabled = false;
+      testAlertSettingsButton.removeAttribute("aria-busy");
+    }
   });
 
   const browserAlertToggle = document.getElementById("enableBrowserAlertNotifications");
