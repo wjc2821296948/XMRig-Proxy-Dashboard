@@ -124,6 +124,30 @@ class FixAgentTests(unittest.TestCase):
             with self.subTest(marker=marker), self.assertRaisesRegex(SystemExit, "Refusing patch operation"):
                 FIX_AGENT.validate_patch_text(patch)
 
+    def test_accepts_operation_words_inside_added_source_lines(self):
+        markers = (
+            "new file mode 100644",
+            "deleted file mode 100644",
+            "old mode 100644",
+            "new mode 100755",
+            "rename from src/keyboard-shortcuts.js",
+            "rename to src/main.js",
+            "copy from src/keyboard-shortcuts.js",
+            "copy to src/main.js",
+        )
+        for marker in markers:
+            patch = (
+                "diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js\n"
+                "index 1111111..2222222 100644\n"
+                "--- a/src/keyboard-shortcuts.js\n"
+                "+++ b/src/keyboard-shortcuts.js\n"
+                "@@ -1 +1 @@\n"
+                "-const oldValue = 1;\n"
+                f'+const label = "{marker}";\n'
+            )
+            with self.subTest(marker=marker):
+                self.assertEqual(FIX_AGENT.validate_patch_text(patch), patch)
+
     def test_rejects_file_headers_that_do_not_match_the_changed_paths(self):
         patch = (
             "diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js\n"
