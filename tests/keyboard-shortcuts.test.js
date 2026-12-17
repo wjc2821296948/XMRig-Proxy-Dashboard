@@ -152,6 +152,16 @@ test("non-Element event targets are handled safely as non-editable targets", () 
   cleanup();
 });
 
+test("R shortcut delegates to the guarded manual refresh control", () => {
+  const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  const start = main.indexOf("cleanupKeyboardShortcuts = registerKeyboardShortcuts({");
+  const end = main.indexOf("  });", start) + "  });".length;
+  assert.ok(start >= 0 && end > start, "keyboard registration block not found");
+  const block = main.slice(start, end);
+  assert.match(block, /refresh:\s*\(\)\s*=>\s*triggerManualRefreshShortcut\(document\)/);
+  assert.doesNotMatch(block, /refresh:\s*fetchAndRender/);
+});
+
 test("init cleans up the previous keyboard listener before re-registering", () => {
   const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
   const start = main.indexOf("  // Register global keyboard shortcuts");
