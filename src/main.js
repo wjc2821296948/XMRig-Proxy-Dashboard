@@ -11,7 +11,7 @@
 
 import { request, probeWriteAccess } from "./api.js";
 import { initializeDashboard } from "./dashboard-bootstrap.js";
-import { registerManualRefresh } from "./manual-refresh.js";
+import { registerManualRefresh, triggerManualRefreshShortcut } from "./manual-refresh.js";
 import { registerVisibilityRefresh } from "./visibility-refresh.js";
 import { registerVisiblePolling } from "./visible-polling.js";
 import { registerKeyboardShortcuts } from "./keyboard-shortcuts.js";
@@ -2652,7 +2652,7 @@ async function init() {
   cleanupKeyboardShortcuts?.();
   cleanupKeyboardShortcuts = registerKeyboardShortcuts({
     showHelp,
-    refresh: fetchAndRender,
+    refresh: () => triggerManualRefreshShortcut(document),
     closeModals: closeAllModals,
     openSettings: openSettingsModal,
     toggleTheme,
