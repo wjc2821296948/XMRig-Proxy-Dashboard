@@ -141,16 +141,45 @@ def validate_patch_text(patch):
             fail(f"Refusing duplicate patch entries for: {path}")
         changed.append(path)
 
-    operation = re.search(
-        r"^(new file mode |deleted file mode |old mode |new mode |rename from |rename to |copy from |copy to )",
-        patch,
-        flags=re.MULTILINE,
-    )
-    if operation:
-        fail(f"Refusing patch operation: {operation.group(1).strip()}")
+    # Parse each diff section's metadata before its first hunk. Scanning the
+    # whole patch would mistake legitimate added/deleted content such as
+    # "++ b/docs/example.md" or "-- a/docs/old.md" for file headers.
+    lines = patch.splitlines()
+    sections = []
+    current = None
+    for line in lines:
+        if line.startswith("diff --git "):
+            if current is not None:
+                sections.append(current)
+            current = [line]
+        elif current is not None:
+            current.append(line)
+    if current is not None:
+        sections.append(current)
 
-    old_paths = re.findall(r"^--- a/(.+)$", patch, flags=re.MULTILINE)
-    added_paths = re.findall(r"^\+\+\+ b/(.+)$", patch, flags=re.MULTILINE)
+    old_paths = []
+    added_paths = []
+    for section in sections:
+        header_lines = []
+        for line in section[1:]:
+            if line.startswith("@@ "):
+                break
+            header_lines.append(line)
+
+        operation = re.match(
+            r"^(new file mode |deleted file mode |old mode |new mode |rename from |rename to |copy from |copy to )",
+            "\\n".join(header_lines),
+        )
+        if operation:
+            fail(f"Refusing patch operation: {operation.group(1).strip()}")
+
+        old_headers = [line[len("--- a/"):] for line in header_lines if line.startswith("--- a/")]
+        added_headers = [line[len("+++ b/"):] for line in header_lines if line.startswith("+++ b/")]
+        if len(old_headers) != 1 or len(added_headers) != 1:
+            fail("Each patch file section must contain exactly one old and new file header.")
+        old_paths.extend(old_headers)
+        added_paths.extend(added_headers)
+
     if old_paths != changed or added_paths != changed:
         fail("Patch file headers do not match the declared changed paths.")
     return patch
