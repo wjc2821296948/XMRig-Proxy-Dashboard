@@ -168,7 +168,7 @@ def validate_patch_text(patch):
 
         operation = re.search(
             r"^(new file mode |deleted file mode |old mode |new mode |rename from |rename to |copy from |copy to )",
-            ""\n".join(header_lines),
+            "\n".join(header_lines),
             flags=re.MULTILINE,
         )
         if operation:
