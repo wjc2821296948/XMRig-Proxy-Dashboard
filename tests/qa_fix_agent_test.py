@@ -148,6 +148,18 @@ class FixAgentTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertEqual(FIX_AGENT.validate_patch_text(patch), patch)
 
+    def test_accepts_header_like_paths_inside_added_and_deleted_content(self):
+        patch = (
+            "diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js\\n"
+            "index 1111111..2222222 100644\\n"
+            "--- a/src/keyboard-shortcuts.js\\n"
+            "+++ b/src/keyboard-shortcuts.js\\n"
+            "@@ -1,2 +1,2 @@\\n"
+            "--- a/docs/old.md\\n"
+            "+++ b/docs/example.md\\n"
+        )
+        self.assertEqual(FIX_AGENT.validate_patch_text(patch), patch)
+
     def test_rejects_file_headers_that_do_not_match_the_changed_paths(self):
         patch = (
             "diff --git a/src/keyboard-shortcuts.js b/src/keyboard-shortcuts.js\n"
