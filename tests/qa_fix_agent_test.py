@@ -154,7 +154,7 @@ class FixAgentTests(unittest.TestCase):
             "index 1111111..2222222 100644\\n"
             "--- a/src/keyboard-shortcuts.js\\n"
             "+++ b/src/keyboard-shortcuts.js\\n"
-            "@@ -1,2 +1,2 @@\\n"
+            "@@ -1 +1 @@\\n"
             "--- a/docs/old.md\\n"
             "+++ b/docs/example.md\\n"
         )
