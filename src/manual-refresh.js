@@ -1,4 +1,19 @@
 /**
+ * Trigger the existing manual refresh control from a keyboard shortcut.
+ * Reusing the button preserves its connection/mode guards, busy state,
+ * polling lifecycle, and accessible status announcements.
+ *
+ * @param {Document} documentRef
+ * @returns {boolean} whether the refresh control was activated
+ */
+export function triggerManualRefreshShortcut(documentRef) {
+  const button = documentRef?.getElementById?.("refreshDashboardButton");
+  if (!button || button.disabled) return false;
+  button.click();
+  return true;
+}
+
+/**
  * Add an accessible manual refresh control to the dashboard manual-refresh slot.
  * The refresh operation is injected so it can be tested without a browser.
  */
