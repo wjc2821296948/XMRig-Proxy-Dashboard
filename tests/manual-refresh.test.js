@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registerManualRefresh } from "../src/manual-refresh.js";
+import { registerManualRefresh, triggerManualRefreshShortcut } from "../src/manual-refresh.js";
 
 class FakeButton extends EventTarget {
   constructor(tagName = "button") { super(); this.tagName = tagName; }
@@ -54,6 +54,49 @@ test("manual refresh handles a missing container without throwing", () => {
   assert.equal(messages.length, 0);
   assert.match(warnings[0], /#manualRefreshSlot/);
   cleanup();
+});
+
+test("keyboard refresh shortcut reuses the guarded manual refresh control", async () => {
+  let refreshCalls = 0;
+  const disconnected = setup({
+    hasConfig: () => false,
+    refresh: () => { refreshCalls += 1; },
+  });
+  const disconnectedDocument = {
+    getElementById: id => id === "refreshDashboardButton" ? disconnected.button : null,
+  };
+  assert.equal(triggerManualRefreshShortcut(disconnectedDocument), true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(refreshCalls, 0);
+  assert.equal(disconnected.messages[0].type, "warning");
+
+  const wrongMode = setup({
+    shouldRefresh: () => false,
+    refresh: () => { refreshCalls += 1; },
+  });
+  const wrongModeDocument = {
+    getElementById: id => id === "refreshDashboardButton" ? wrongMode.button : null,
+  };
+  assert.equal(triggerManualRefreshShortcut(wrongModeDocument), true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(refreshCalls, 0);
+  assert.match(wrongMode.messages[0].message, /只读视图/);
+
+  let release;
+  const pending = setup({
+    refresh: () => new Promise(resolve => { release = resolve; }),
+  });
+  const pendingDocument = {
+    getElementById: id => id === "refreshDashboardButton" ? pending.button : null,
+  };
+  assert.equal(triggerManualRefreshShortcut(pendingDocument), true);
+  assert.equal(pending.button.disabled, true);
+  assert.equal(triggerManualRefreshShortcut(pendingDocument), false);
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pending.button.disabled, false);
+
+  assert.equal(triggerManualRefreshShortcut({ getElementById: () => null }), false);
 });
 
 test("manual refresh requires a saved connection and read-only mode", () => {

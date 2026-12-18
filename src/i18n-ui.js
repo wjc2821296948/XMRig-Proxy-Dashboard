@@ -225,6 +225,19 @@ const ZH_TO_EN = Object.freeze({
   "在线": "Online",
   "离线": "Offline",
   "等待中": "Waiting",
+  "键盘快捷键": "Keyboard shortcuts",
+  "快捷键": "Shortcut",
+  "功能": "Action",
+  "分组": "Group",
+  "手动刷新": "Refresh now",
+  "显示帮助": "Show help",
+  "关闭弹窗/选择器": "Close dialogs/pickers",
+  "打开设置": "Open settings",
+  "切换深/浅主题": "Toggle dark/light theme",
+  "高亮算力图表时间窗口": "Highlight hashrate time window",
+  "导航": "Navigation",
+  "视图": "View",
+  "数据": "Data",
 });
 
 const textOriginals = new WeakMap();

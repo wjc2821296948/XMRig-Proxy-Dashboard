@@ -11,9 +11,10 @@
 
 import { request, probeWriteAccess } from "./api.js";
 import { initializeDashboard } from "./dashboard-bootstrap.js";
-import { registerManualRefresh } from "./manual-refresh.js";
+import { registerManualRefresh, triggerManualRefreshShortcut } from "./manual-refresh.js";
 import { registerVisibilityRefresh } from "./visibility-refresh.js";
 import { registerVisiblePolling } from "./visible-polling.js";
+import { registerKeyboardShortcuts } from "./keyboard-shortcuts.js";
 import {
   loadConfig, clearConfig, getConfig, consumeConfigCleanupWarning, consumeStorageRecoveryWarning,
   loadProfiles, getProfileById, saveProfile, deleteProfile, setActiveProfile,
@@ -84,6 +85,7 @@ let fetchAbortController = null;
 let latestSummaryData = null;
 let cleanupVisibilityRefresh = null;
 let cleanupManualRefresh = null;
+let cleanupKeyboardShortcuts = null;
 let connectPending = false;
 let advancedHistoryChartEnabled = false;
 let advancedHistoryChartModulePromise = null;
@@ -344,6 +346,64 @@ function toggleTheme() {
   const newTheme = currentTheme === "dark" ? "light" : "dark";
   applyThemePreference(newTheme, { persist: true });
   showToast(`已切换到${newTheme === "dark" ? "深色" : "浅色"}模式`, "info");
+}
+
+/**
+ * Show keyboard shortcuts help modal.
+ */
+function showHelp() {
+  // If a help modal is already open, close it
+  const existing = document.getElementById("shortcutsHelpModal");
+  if (existing) {
+    closeModal(existing);
+    return;
+  }
+
+  const shortcutsModalHtml = `
+    <div class="modal-overlay" id="shortcutsHelpModal" role="dialog" aria-labelledby="shortcuts-help-title" aria-modal="true">
+      <div class="modal shortcuts-help-modal">
+        <div class="modal-header">
+          <h3 class="modal-title" id="shortcuts-help-title">键盘快捷键</h3>
+          <button class="modal-close" aria-label="关闭">&times;</button>
+        </div>
+        <div class="modal-body">
+          <table class="shortcuts-table">
+            <thead>
+              <tr>
+                <th>快捷键</th>
+                <th>功能</th>
+                <th>分组</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="key">R</td><td>手动刷新</td><td class="group">导航</td></tr>
+              <tr><td class="key">? / Shift+/</td><td>显示帮助</td><td class="group">导航</td></tr>
+              <tr><td class="key">Esc</td><td>关闭弹窗/选择器</td><td class="group">导航</td></tr>
+              <tr><td class="key">Ctrl/Cmd + ,</td><td>打开设置</td><td class="group">导航</td></tr>
+              <tr><td class="key">T</td><td>切换深/浅主题</td><td class="group">视图</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.body.insertAdjacentHTML("beforeend", shortcutsModalHtml);
+  applyLocale();
+  const overlay = document.getElementById("shortcutsHelpModal");
+  requestAnimationFrame(() => overlay.classList.add("open"));
+
+  overlay.querySelector(".modal-close").addEventListener("click", () => closeModal(overlay));
+  overlay.addEventListener("click", e => { if (e.target === overlay) closeModal(overlay); });
+}
+
+/**
+ * Close all modals and pickers (for Escape key).
+ */
+function closeAllModals() {
+  closeModePicker();
+  const modals = document.querySelectorAll(".modal-overlay.open");
+  modals.forEach(modal => closeModal(modal));
 }
 
 /**
@@ -2580,6 +2640,23 @@ async function init() {
   setRibbonConnectState("disconnected");
 
   initializeHeaderControls();
+
+  // Wire shortcuts help button
+  const shortcutsHelpBtn = document.getElementById("shortcutsHelp");
+  if (shortcutsHelpBtn) {
+    shortcutsHelpBtn.addEventListener("click", showHelp);
+  }
+
+  // Register global keyboard shortcuts, removing the previous listener first
+  // so repeated initialization cannot accumulate duplicate keydown handlers.
+  cleanupKeyboardShortcuts?.();
+  cleanupKeyboardShortcuts = registerKeyboardShortcuts({
+    showHelp,
+    refresh: () => triggerManualRefreshShortcut(document),
+    closeModals: closeAllModals,
+    openSettings: openSettingsModal,
+    toggleTheme,
+  });
 
   // Background tabs throttle timers, so refresh immediately when the user
   // returns. fetchAndRender() owns in-flight request deduplication. Keep the
