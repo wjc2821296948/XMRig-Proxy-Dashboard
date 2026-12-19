@@ -17,3 +17,19 @@ test("PR Agent review and slash-command triggers require trusted repository asso
   assert.match(workflow, /github\.event\.comment\.author_association/);
   assert.match(workflow, /OWNER.*MEMBER.*COLLABORATOR/);
 });
+
+
+test("PR Agent preflight resolves the pull request head repository with read-only permissions", () => {
+  assert.match(workflow, /preflight:/);
+  assert.match(workflow, /pull-requests: read/);
+  assert.match(workflow, /github\.rest\.pulls\.get/);
+  assert.match(workflow, /needs: preflight/);
+  assert.match(workflow, /needs\.preflight\.outputs\.same_repository == 'true'/);
+});
+
+test("PR Agent review and issue-comment paths explicitly reject fork PRs", () => {
+  assert.match(workflow, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(workflow, /pull_request_review[\s\S]*?head\.repo\.full_name == github\.repository/);
+  assert.match(workflow, /issue_comment[\s\S]*?github\.event\.issue\.pull_request/);
+  assert.match(workflow, /needs\.preflight\.outputs\.same_repository == 'true'/);
+});
