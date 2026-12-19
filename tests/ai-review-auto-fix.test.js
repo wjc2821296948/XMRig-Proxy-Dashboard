@@ -145,6 +145,13 @@ test('AI Auto Fix assigns PRs only from the optional trusted reporter input', ()
   assert.match(lock, /assignees.*inputs\.assignee/);
 });
 
+test('AI Auto Fix targets the repository default branch dynamically', () => {
+  assert.ok(source.includes('base-branch: ${{ github.event.repository.default_branch }}'));
+  assert.ok(source.includes('repository default branch (`${{ github.event.repository.default_branch }}`)'));
+  assert.doesNotMatch(source, /base-branch: main/);
+  assert.ok(lock.includes('github.event.repository.default_branch'));
+});
+
 test('AI Auto Fix safe output allowlist only accepts the dated run-scoped branch layout', () => {
   assert.match(source, /allowed-branches:\s*\n\s*- ai-auto-fix\/\*\/\*/);
   assert.match(lock, /allowed_branches.*ai-auto-fix\/\*\/\*/);
