@@ -13,6 +13,7 @@ const {
   extractInventorySummary,
   extractNoopMessage,
   findReporterIssue,
+  findReporterIssueByRun,
   getAvailableReportArtifacts,
   getAutoFixAssignee,
   getReportIssueState,
@@ -244,6 +245,28 @@ test('matches existing report Issues only when authored by the GitHub Actions bo
   assert.equal(findReporterIssue([humanIssue, pullRequest, botIssue], marker), botIssue);
   assert.equal(findReporterIssue([humanIssue, pullRequest], marker), null);
   assert.equal(findReporterIssue(null, marker), null);
+});
+
+test('finds reporter Issues through complete REST pagination rather than search indexing', async () => {
+  const calls = [];
+  const marker = '<!-- ai-review-run:987654 -->';
+  const expected = { number: 42, body: marker, user: { login: 'github-actions[bot]' } };
+  const github = {
+    rest: { issues: { listForRepo: 'issues.listForRepo' } },
+    paginate: async (endpoint, args) => {
+      calls.push({ endpoint, args });
+      return [
+        { number: 1, body: marker, user: { login: 'contributor' } },
+        { number: 2, body: marker, user: { login: 'github-actions[bot]' }, pull_request: {} },
+        expected,
+      ];
+    },
+  };
+  assert.equal(await findReporterIssueByRun({ github, owner: 'example', repo: 'project', marker }), expected);
+  assert.deepEqual(calls, [{
+    endpoint: 'issues.listForRepo',
+    args: { owner: 'example', repo: 'project', state: 'all', per_page: 100 },
+  }]);
 });
 
 test('updates one stable rerun summary comment instead of creating duplicates', async () => {
@@ -558,7 +581,9 @@ test('keeps workflow dispatch permission isolated and trusts the reporter identi
   assert.match(reporterWorkflow, /group: ai-review-report-\$\{\{ github\.event\.workflow_run\.id \}\}/);
   assert.match(reporterWorkflow, /cancel-in-progress: false/);
   assert.match(reporterScript, /ai-review-run:\$\{runId\}/);
-  assert.match(reporterWorkflow, /findReporterIssue\(matches\.data\.items, report\.marker\)/);
+  assert.match(reporterWorkflow, /findReporterIssueByRun\(\{ github, owner, repo, marker: report\.marker \}\)/);
+  assert.match(reporterScript, /github\.paginate\(github\.rest\.issues\.listForRepo/);
+  assert.doesNotMatch(reporterWorkflow, /search\.issuesAndPullRequests/);
   assert.match(publishJob, /actions: read/);
   assert.match(publishJob, /contents: read/);
   assert.match(publishJob, /issues: write/);
