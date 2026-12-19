@@ -116,13 +116,13 @@ def is_existing_regular_file(path):
 def validate_patch_text(patch):
     if len(patch.encode("utf-8")) > MAX_PATCH_BYTES:
         fail("The generated patch exceeded the 1 MB safety limit.")
-    if "diff --git " not in patch or "+++ b/" not in patch:
+    if "diff --git " not in patch or "--- a/" not in patch or "+++ b/" not in patch:
         fail("The model response is not a unified git diff.")
     file_pairs = re.findall(r"^diff --git a/(.+?) b/(.+?)$", patch, flags=re.MULTILINE)
     if not file_pairs:
         fail("No changed file paths were found in the patch.")
     tracked = tracked_regular_files()
-    seen = set()
+    changed = []
     for old_path, new_path in file_pairs:
         if old_path != new_path:
             fail("The model proposed a rename; only in-place edits are allowed.")
@@ -137,9 +137,52 @@ def validate_patch_text(patch):
             fail(f"Refusing a patch for a new or untracked file: {path}")
         if not is_existing_regular_file(path):
             fail(f"Refusing a patch for a missing or non-regular working-tree file: {path}")
-        if path in seen:
+        if path in changed:
             fail(f"Refusing duplicate patch entries for: {path}")
-        seen.add(path)
+        changed.append(path)
+
+    # Parse each diff section's metadata before its first hunk. Scanning the
+    # whole patch would mistake legitimate added/deleted content such as
+    # "++ b/docs/example.md" or "-- a/docs/old.md" for file headers.
+    lines = patch.splitlines()
+    sections = []
+    current = None
+    for line in lines:
+        if line.startswith("diff --git "):
+            if current is not None:
+                sections.append(current)
+            current = [line]
+        elif current is not None:
+            current.append(line)
+    if current is not None:
+        sections.append(current)
+
+    old_paths = []
+    added_paths = []
+    for section in sections:
+        header_lines = []
+        for line in section[1:]:
+            if line.startswith("@@ "):
+                break
+            header_lines.append(line)
+
+        operation = re.search(
+            r"^(new file mode |deleted file mode |old mode |new mode |rename from |rename to |copy from |copy to )",
+            "\n".join(header_lines),
+            flags=re.MULTILINE,
+        )
+        if operation:
+            fail(f"Refusing patch operation: {operation.group(1).strip()}")
+
+        old_headers = [line[len("--- a/"):] for line in header_lines if line.startswith("--- a/")]
+        added_headers = [line[len("+++ b/"):] for line in header_lines if line.startswith("+++ b/")]
+        if len(old_headers) != 1 or len(added_headers) != 1:
+            fail("Each patch file section must contain exactly one old and new file header.")
+        old_paths.extend(old_headers)
+        added_paths.extend(added_headers)
+
+    if old_paths != changed or added_paths != changed:
+        fail("Patch file headers do not match the declared changed paths.")
     return patch
 
 
