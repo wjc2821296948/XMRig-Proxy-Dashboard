@@ -18,6 +18,7 @@ const {
   getAutoFixAssignee,
   getReportIssueState,
   parseFindingCounts,
+  sanitizeIssueReport,
   shouldDispatchAutoFix,
   upsertRerunSummary,
 } = require('../.github/scripts/ai-review-issue-report.cjs');
@@ -435,6 +436,53 @@ test('builds an open Issue for findings and a closed historical Issue for a clea
   assert.equal(unparseable.needsAttention, true);
   assert.match(unparseable.body, /could not be parsed safely/i);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('neutralizes GitHub mentions and HTML in the published report body', () => {
+  const root = makeTempDir();
+  const agentDir = path.join(root, 'agent');
+  fs.mkdirSync(agentDir);
+  const report = [
+    '# AI Review Report',
+    '',
+    '## Findings',
+    '',
+    '### Low',
+    '- **L-1 · Reporter output** Contact @wjc2821296948 or @low-rate/security.',
+    '- Hostile payload: <img src=x onerror=alert(1)>.',
+  ].join('\n');
+  fs.writeFileSync(path.join(agentDir, 'agent-session.jsonl'), JSON.stringify({
+    type: 'assistant.message',
+    data: { type: 'text', content: report },
+  }));
+
+  const data = buildReviewData({
+    agentDir,
+    run: {
+      id: 246810,
+      run_attempt: 1,
+      conclusion: 'success',
+      created_at: '2026-12-18T10:00:00Z',
+      head_branch: 'main',
+      html_url: 'https://github.com/example/project/actions/runs/246810',
+    },
+  });
+
+  assert.equal(data.counts.total, 2);
+  assert.ok(data.body.includes('@\u200Bwjc2821296948'));
+  assert.ok(data.body.includes('@\u200Blow-rate/security'));
+  assert.ok(!data.body.includes('@wjc2821296948'));
+  assert.ok(!data.body.includes('@low-rate/security'));
+  assert.ok(data.body.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(!data.body.includes('<img src=x onerror=alert(1)>'));
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('sanitizer leaves ordinary Markdown intact while escaping HTML delimiters', () => {
+  assert.equal(
+    sanitizeIssueReport('## Findings\n\n**Safe** @user <b>text</b>'),
+    '## Findings\n\n**Safe** @\u200Buser &lt;b&gt;text&lt;/b&gt;',
+  );
 });
 
 test('keeps failed or incomplete workflow runs open even without a report artifact', () => {
