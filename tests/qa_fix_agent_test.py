@@ -9,10 +9,16 @@ import urllib.request
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/qa-fix-agent.py"
+SCRIPT_DIR = Path(__file__).resolve().parents[1] / ".github/scripts"
+SCRIPT = SCRIPT_DIR / "qa-fix-agent.py"
 SPEC = importlib.util.spec_from_file_location("qa_fix_agent", SCRIPT)
 FIX_AGENT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(FIX_AGENT)
+VALIDATOR_SPEC = importlib.util.spec_from_file_location(
+    "qa_fix_patch_validator", SCRIPT_DIR / "validate-qa-fix-patch.py"
+)
+VALIDATOR = importlib.util.module_from_spec(VALIDATOR_SPEC)
+VALIDATOR_SPEC.loader.exec_module(VALIDATOR)
 
 
 class Response:
@@ -94,6 +100,31 @@ class FixAgentTests(unittest.TestCase):
             patch = f"diff --git a/{old} b/{new}\n+++ b/{new}\n"
             with self.subTest(path=new), self.assertRaises(SystemExit):
                 FIX_AGENT.validate_patch_text(patch)
+
+    def test_agent_protected_file_policy_matches_authoritative_validator(self):
+        self.assertEqual(FIX_AGENT.PROTECTED_FILES, VALIDATOR.PROTECTED_FILES)
+
+    def test_rejects_every_protected_file_before_considering_the_allowlist(self):
+        for path in sorted(VALIDATOR.PROTECTED_FILES):
+            diff_text = (
+                f"diff --git a/{path} b/{path}\n"
+                f"--- a/{path}\n"
+                f"+++ b/{path}\n"
+            )
+            with self.subTest(path=path), \
+                    patch.object(FIX_AGENT, "tracked_regular_files", return_value={path}), \
+                    patch.object(FIX_AGENT, "is_existing_regular_file", return_value=True), \
+                    self.assertRaisesRegex(SystemExit, "security-sensitive"):
+                FIX_AGENT.validate_patch_text(diff_text)
+
+    def test_rejects_binary_patches(self):
+        patches = (
+            "diff --git a/src/example.js b/src/example.js\nGIT binary patch\n",
+            "diff --git a/src/example.js b/src/example.js\nBinary files a/src/example.js and b/src/example.js differ\n",
+        )
+        for patch_text in patches:
+            with self.subTest(patch=patch_text), self.assertRaisesRegex(SystemExit, "binary patch"):
+                FIX_AGENT.validate_patch_text(patch_text)
 
     def test_accepts_a_minimal_in_place_source_patch(self):
         patch = (
