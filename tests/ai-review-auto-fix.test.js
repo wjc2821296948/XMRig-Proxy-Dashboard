@@ -33,7 +33,7 @@ function parseFrontmatterSequence(text, key) {
 function parseCompiledBashAllowlist(text) {
   const policyLine = text.match(/^\s*GH_AW_PI_TOOL_POLICY:\s*'(.+)'\s*$/m);
   assert.ok(policyLine, 'compiled lock must contain the Pi tool policy');
-  const policy = JSON.parse(policyLine[1]);
+  const policy = JSON.parse(policyLine[1].replace(/''/g, "'"));
   assert.ok(Array.isArray(policy.bash), 'compiled Pi bash policy must be an array');
   return policy.bash;
 }
@@ -105,7 +105,7 @@ test('AI Auto Fix runs the Python QA and shell checks required by Dashboard CI',
   const sourceCommands = parseFrontmatterSequence(source, 'bash');
   const compiledCommands = parseCompiledBashAllowlist(lock);
   const requiredCommands = [
-    'python3 -m unittest discover -s tests -p qa_*_test.py',
+    "python3 -m unittest discover -s tests -p 'qa_*_test.py'",
     'python3 -m py_compile .github/qa/agent/*.py .github/scripts/qa-fix-agent.py .github/scripts/validate-qa-fix-patch.py',
     'bash -n .github/qa/agent/run-sandbox.sh',
   ];
@@ -115,6 +115,7 @@ test('AI Auto Fix runs the Python QA and shell checks required by Dashboard CI',
     assert.ok(compiledCommands.includes(command), `compiled lock is missing QA check: ${command}`);
   }
   assert.ok(source.includes('These Python and shell checks mirror the QA security and syntax surface in `status-tests.yml`'));
+  assert.ok(lock.includes("python3 -m unittest discover -s tests -p ''qa_*_test.py''"), 'YAML single-quote escaping must survive compilation');
   assert.ok(source.includes('python3 -m py_compile .github/qa/agent/*.py .github/scripts/qa-fix-agent.py .github/scripts/validate-qa-fix-patch.py'), 'mandatory step 5 must compile the patch validator');
 });
 
