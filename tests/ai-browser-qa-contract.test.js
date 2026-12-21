@@ -98,6 +98,14 @@ test("Browser Explorer runs in a no-egress Docker sandbox and keeps LiteLLM cred
   assert.match(browserDockerfile, /PLAYWRIGHT_BROWSERS_PATH=\/opt\/ms-playwright/);
   assert.match(relayDockerfile, /USER 10002:10002/);
   assert.match(dnsDockerfile, /USER 10003:10003/);
+  const pythonBase = "python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2";
+  const nodeBase = "node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
+  for (const [name, dockerfile] of [["browser", browserDockerfile], ["relay", relayDockerfile], ["dns", dnsDockerfile]]) {
+    assert.ok(dockerfile.includes(`FROM ${pythonBase}`), `${name} Dockerfile must pin the Python digest`);
+  }
+  assert.ok(sandbox.includes(`node_image="${nodeBase}"`));
+  assert.ok(sandbox.includes('docker pull "$node_image"'));
+  assert.ok(sandbox.includes('--workdir /workspace "$node_image" node bin/server.js'));
   assert.match(sandbox, /--cap-add NET_BIND_SERVICE/);
   assert.match(dnsSinkhole, /NXDOMAIN/);
   assert.match(dnsSinkhole, /QuietUDPServer/);
