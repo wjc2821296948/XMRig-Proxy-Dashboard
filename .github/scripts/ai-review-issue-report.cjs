@@ -191,6 +191,16 @@ function findReporterIssue(items, marker) {
     && item.body.includes(marker)) || null;
 }
 
+async function findReporterIssueByRun({ github, owner, repo, marker }) {
+  const issues = await github.paginate(github.rest.issues.listForRepo, {
+    owner,
+    repo,
+    state: 'all',
+    per_page: 100,
+  });
+  return findReporterIssue(issues, marker);
+}
+
 async function upsertRerunSummary({ github, owner, repo, issueNumber, report }) {
   const comments = await github.paginate(github.rest.issues.listComments, {
     owner, repo, issue_number: issueNumber, per_page: 100,
@@ -475,6 +485,7 @@ module.exports = {
   extractInventorySummary,
   extractNoopMessage,
   findReporterIssue,
+  findReporterIssueByRun,
   getAvailableReportArtifacts,
   getAutoFixAssignee,
   getReportIssueState,
