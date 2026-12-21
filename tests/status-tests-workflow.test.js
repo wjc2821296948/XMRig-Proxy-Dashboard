@@ -8,8 +8,9 @@ const workflowFiles = [
 ];
 
 for (const file of workflowFiles) {
-  test(`${file} skips full CI for ai-auto-fix pull requests`, () => {
+  test(`${file} runs full CI for ai-auto-fix pull requests`, () => {
     const source = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /!ai-auto-fix\//, `${file} must not exclude ai-auto-fix branches`);
     const jobsSection = source.split(/^jobs:\s*$/m)[1];
     assert.ok(jobsSection, `${file} must define jobs`);
     const jobs = jobsSection
@@ -19,10 +20,10 @@ for (const file of workflowFiles) {
 
     for (const jobBody of jobs) {
       const jobName = jobBody.match(/^  ([A-Za-z0-9_-]+):/)[1];
-      assert.match(
+      assert.doesNotMatch(
         jobBody,
-        /if:\s*\$\{\{\s*github\.event_name\s*!=\s*'pull_request'\s*\|\|\s*!startsWith\(github\.head_ref,\s*'ai-auto-fix\/'\)\s*\}\}/,
-        `${file} job ${jobName} must skip ai-auto-fix PR heads`,
+        /if:[\s\S]*?startsWith\(github\.head_ref,\s*'ai-auto-fix\/'\)/,
+        `${file} job ${jobName} must not skip ai-auto-fix PR heads`,
       );
     }
   });
