@@ -6,10 +6,41 @@ on:
   issue_comment:
 
 jobs:
+  preflight:
+    name: Verify PR head repository
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      same_repository: ${{ steps.check.outputs.same_repository }}
+    steps:
+      - name: Check pull request head repository
+        id: check
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const event = context.payload;
+            const pullNumber = event.pull_request?.number || event.review?.pull_request_url?.match(/\/pulls\/(\d+)$/)?.[1] || event.issue?.number;
+            if (!pullNumber || !event.pull_request && !event.review?.pull_request_url && !event.issue?.pull_request) {
+              core.setOutput('same_repository', 'false');
+              return;
+            }
+            const { data: pull } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: Number(pullNumber),
+            });
+            const sameRepository = pull.head.repo?.full_name === context.repo.owner + '/' + context.repo.repo;
+            core.setOutput('same_repository', String(sameRepository));
+            core.info(sameRepository ? 'PR head is in the base repository.' : 'PR head is from a fork; privileged PR Agent job will be skipped.');
+
   pr_agent_job:
+    needs: preflight
     # Ignore bot events; review commands are explicitly allowlisted below.
     if: >-
       ${{
+        needs.preflight.outputs.same_repository == 'true' &&
         github.event.sender.type != 'Bot' &&
         (
           github.event_name != 'pull_request_target' ||
@@ -21,6 +52,7 @@ jobs:
         (
           github.event_name != 'pull_request_review' ||
           (
+            github.event.pull_request.head.repo.full_name == github.repository &&
             github.event.review.state == 'changes_requested' &&
             contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association)
           )
