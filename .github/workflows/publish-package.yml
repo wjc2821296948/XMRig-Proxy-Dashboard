@@ -8,11 +8,43 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  publish:
+  test:
+    name: Test before publishing
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Run full JavaScript test suite
+        run: npm test
+      - name: Run static security checks
+        run: node --test tests/static.test.js
+      - name: Run QA security helper tests
+        run: python3 -m unittest discover -s tests -p 'qa_*_test.py'
+      - name: Check JavaScript and helper syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in src/*.js tests/*.js .github/qa/*.js .github/qa/tests/*.js .github/qa/fixtures/*.js; do
+            node --check "$file"
+          done
+          python3 -m py_compile .github/qa/agent/*.py .github/scripts/qa-fix-agent.py .github/scripts/validate-qa-fix-patch.py
+          bash -n .github/qa/agent/run-sandbox.sh
+
+  publish:
+    name: Publish package
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
