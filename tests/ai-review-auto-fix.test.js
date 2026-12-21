@@ -138,9 +138,12 @@ test('AI Maintenance Bootstrap explicitly inventories the Python QA harness and 
   }
 });
 
-test('AI Auto Fix assigns PRs only from the optional trusted reporter input', () => {
+test('AI Auto Fix independently validates optional assignees as human GitHub accounts', () => {
   assert.match(source, /assignee:\n\s+description:.*manually started/);
-  assert.match(source, /assignees: \$\{\{ inputs\.assignee \}\}/);
+  assert.match(source, /id: validate-assignee/);
+  assert.match(source, /github\.rest\.users\.getByUsername/);
+  assert.match(source, /user\.type !== 'User'/);
+  assert.ok(source.includes('assignees: ${{ inputs.assignee }}'));
   assert.match(source, /empty value means leave the PR unassigned/i);
   assert.match(lock, /assignees.*inputs\.assignee/);
 });

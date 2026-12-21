@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { PUBLIC_ASSET_PATHS } from "../src/public-assets.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const workerSource = readFileSync(join(root, "service-worker.js"), "utf8");
@@ -169,6 +170,17 @@ test("install precaches every existing app-shell asset, including i18n and netwo
   assert.ok(harness.calls.addAll.includes("./src/advanced-history-chart.js"));
   assert.ok(harness.calls.addAll.includes("./vendor/uplot/uPlot.iife.min.js"));
   assert.ok(harness.calls.addAll.includes("./vendor/uplot/uPlot.min.css"));
+  const expectedAssets = [
+    "./",
+    ...PUBLIC_ASSET_PATHS
+      .filter(asset => asset !== "service-worker.js")
+      .map(asset => `./${asset}`),
+  ].sort();
+  assert.deepEqual(
+    [...harness.calls.addAll].sort(),
+    expectedAssets,
+    "the active versioned shell cache must include every public asset except the worker script itself",
+  );
 });
 
 test("offline interactive chart module and local uPlot assets are served from the app-shell cache", async () => {
