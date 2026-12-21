@@ -15,6 +15,7 @@ agent_name="qa-browser-${run_suffix}"
 agent_image="qa-browser-use:${run_suffix}"
 relay_image="qa-litellm-relay:${run_suffix}"
 dns_image="qa-dns-sinkhole:${run_suffix}"
+node_image="node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
 bridge=""
 host_gateway_ip=""
 host_test_pid=""
@@ -60,7 +61,7 @@ chmod 0777 "$report_mount_dir"
 docker build --pull -f .github/qa/agent/Dockerfile.browser -t "$agent_image" .github/qa/agent >/dev/null
 docker build --pull -f .github/qa/agent/Dockerfile.relay -t "$relay_image" .github/qa/agent >/dev/null
 docker build --pull -f .github/qa/agent/Dockerfile.dns -t "$dns_image" .github/qa/agent >/dev/null
-docker pull node:22-bookworm-slim >/dev/null
+docker pull "$node_image" >/dev/null
 
 docker network create --internal "$internal_network" >/dev/null
 docker network create "$egress_network" >/dev/null
@@ -115,7 +116,7 @@ docker run -d --name "$dashboard_name" --network "$internal_network" --network-a
   --pids-limit 32 --memory 256m --cpus 0.5 \
   --env HOST=0.0.0.0 --env PORT=18080 \
   --mount "type=bind,src=${workspace},dst=/workspace,readonly" \
-  --workdir /workspace node:22-bookworm-slim node bin/server.js >/dev/null
+  --workdir /workspace "$node_image" node bin/server.js >/dev/null
 
 docker run -d --name "$mock_name" --network "$internal_network" --network-alias mock-proxy \
   --read-only --tmpfs /tmp:rw,nosuid,nodev,size=16m \
