@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - "**"
-      - "!ai-auto-fix/**"
   pull_request:
   workflow_dispatch:
 
@@ -13,7 +12,6 @@ permissions:
 
 jobs:
   unit-tests:
-    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'ai-auto-fix/') }}
     name: Unit tests (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     strategy:
@@ -33,7 +31,6 @@ jobs:
         run: npm test
 
   static-security:
-    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'ai-auto-fix/') }}
     name: Static security and structure checks
     runs-on: ubuntu-latest
     steps:
@@ -52,7 +49,6 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'qa_*_test.py'
 
   syntax-check:
-    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'ai-auto-fix/') }}
     name: JavaScript syntax checks
     runs-on: ubuntu-latest
     steps:
