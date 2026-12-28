@@ -237,6 +237,40 @@ test("missing miner data is treated as offline without mutating tracker state", 
   assert.equal(tracker.previousUptime, null);
 });
 
+test("null uptime is not interpreted as a Proxy restart", () => {
+  const tracker = createStatusTracker();
+  getStatusInfo(sample({ now: 10, max: 10, uptime: 100 }), tracker, 0);
+
+  assert.deepEqual(
+    getStatusInfo(sample({ now: 0, max: 10, uptime: null }), tracker, 10_000),
+    { cls: "status-online", text: "在线", detail: "矿工数为 0，宽限期内（20 秒后判离线）" },
+  );
+  assert.equal(tracker.previousUptime, 100);
+});
+
+test("null miner counts are invalid samples and do not mutate status history", () => {
+  const tracker = createStatusTracker();
+  getStatusInfo(sample({ now: 10, max: 10, uptime: 100 }), tracker, 0);
+  const sampleCount = tracker.samples.length;
+
+  assert.deepEqual(
+    getStatusInfo(sample({ now: null, max: 10, uptime: 110 }), tracker, 10_000),
+    { cls: "status-offline", text: "离线", detail: "无法获取矿工数据，API 可能不可用或返回格式异常" },
+  );
+  assert.equal(tracker.samples.length, sampleCount);
+  assert.equal(tracker.previousUptime, 100);
+});
+
+test("null share counters do not create a false rejection-rate warning", () => {
+  const tracker = createStatusTracker();
+  getStatusInfo(sample({ now: 10, max: 10, uptime: 100, accepted: 0, rejected: 0 }), tracker, 0);
+
+  assert.deepEqual(
+    getStatusInfo(sample({ now: 10, max: 10, uptime: 110, accepted: null, rejected: 100 }), tracker, 10_000),
+    { cls: "status-online", text: "在线", detail: "当前矿工数 10，暂无份额统计" },
+  );
+});
+
 test("online detail reports an unknown acceptance rate before any shares", () => {
   const tracker = createStatusTracker();
 
