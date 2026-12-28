@@ -146,7 +146,14 @@ export async function request(path, options = {}) {
       throw err;
     }
     try {
-      return await response.json();
+      const payload = await response.json();
+      // A syntactically valid JSON scalar, null, or array is still not a
+      // usable XMRig-Proxy API response. Reject it here before renderers
+      // dereference fields such as worker_id or miners.
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new Error("Invalid Proxy API response: expected a JSON object");
+      }
+      return payload;
     } catch (error) {
       // Do not surface raw response bodies or parser details: upstream proxies,
       // captive portals, and reverse proxies may return sensitive HTML/text.

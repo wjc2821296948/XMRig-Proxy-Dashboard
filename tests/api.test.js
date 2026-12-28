@@ -202,6 +202,22 @@ test("invalid JSON responses produce a safe diagnostic without exposing the body
   });
 });
 
+test("non-object JSON responses are rejected before dashboard rendering", async () => {
+  for (const payload of [null, [], "unexpected", 42, false]) {
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      async json() {
+        return payload;
+      },
+    });
+
+    await assert.rejects(request("/1/summary"), {
+      message: "Invalid Proxy API response: expected a JSON object",
+    });
+  }
+});
+
 test("write-access probe maps restricted responses separately from unknown failures", async () => {
   for (const status of [401, 403, 404]) {
     globalThis.fetch = async () => ({ ok: false, status });
