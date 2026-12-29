@@ -40,8 +40,12 @@ const DEFAULTS = Object.freeze({
 });
 
 function asNumber(value, fallback = 0) {
+  // JSON null, booleans, arrays, and objects are not numeric metrics.
+  // Keep numeric strings for compatibility, but never coerce null/false to 0.
+  if (typeof value !== "number" && typeof value !== "string") return fallback;
+  if (typeof value === "string" && value.trim() === "") return fallback;
   const number = Number(value);
-  return Number.isFinite(number) ? number : fallback;
+  return Number.isFinite(number) && number >= 0 ? number : fallback;
 }
 
 function status(cls, text, detail = "") {
@@ -91,8 +95,8 @@ function recordSample(tracker, data, nowMs) {
   const results = data?.results ?? {};
 
   const minerCount = asNumber(miners.now);
-  const accepted = asNumber(results.accepted);
-  const rejected = asNumber(results.rejected);
+  const accepted = asNumber(results.accepted, NaN);
+  const rejected = asNumber(results.rejected, NaN);
 
   if (minerCount > 0) {
     tracker.everHadMiners = true;
@@ -163,6 +167,11 @@ function getRecentAcceptanceRate(tracker) {
     return null;
   }
 
+  // Missing or malformed counters must not be interpreted as zero shares.
+  if (![first.accepted, first.rejected, last.accepted, last.rejected].every(Number.isFinite)) {
+    return null;
+  }
+
   const acceptedDelta = last.accepted - first.accepted;
   const rejectedDelta = last.rejected - first.rejected;
 
@@ -198,8 +207,11 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
     return status("status-offline", "离线", "无法获取矿工数据，API 可能不可用或返回格式异常");
   }
 
-  const minerCount = asNumber(data.miners.now);
-  const historicalMax = asNumber(data.miners.max);
+  const minerCount = asNumber(data.miners.now, NaN);
+  if (!Number.isFinite(minerCount)) {
+    return status("status-offline", "离线", "无法获取矿工数据，API 可能不可用或返回格式异常");
+  }
+  const historicalMax = asNumber(data.miners.max, NaN);
   const uptime = asNumber(data.uptime, NaN);
 
   detectRestart(tracker, uptime, nowMs, minerCount);
@@ -314,11 +326,11 @@ export function getStatusInfo(data, tracker, nowMs = Date.now()) {
     return warning;
   }
 
-  const accepted = asNumber(data.results?.accepted);
-  const rejected = asNumber(data.results?.rejected);
+  const accepted = asNumber(data.results?.accepted, NaN);
+  const rejected = asNumber(data.results?.rejected, NaN);
   const totalShares = accepted + rejected;
-  // No submitted shares yet means the acceptance rate is unknown, not 0%.
-  const shareDetail = totalShares > 0
+  // Missing counters are unknown, not zero-valued share activity.
+  const shareDetail = Number.isFinite(accepted) && Number.isFinite(rejected) && totalShares > 0
     ? `累计接受率 ${((accepted / totalShares) * 100).toFixed(2)}%`
     : "暂无份额统计";
   const online = status("status-online", "在线", `当前矿工数 ${minerCount}，${shareDetail}`);
