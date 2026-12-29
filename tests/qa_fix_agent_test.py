@@ -85,7 +85,7 @@ class FixAgentTests(unittest.TestCase):
         self.assertIn("configured model", FIX_AGENT.format_http_error(400))
 
     def test_http_error_classification_never_includes_untrusted_header_values(self):
-        message = FIX_AGENT.format_http_error(429, {"Retry-After": "17\\nX-Injected: yes"})
+        message = FIX_AGENT.format_http_error(429, {"Retry-After": "17\nX-Injected: yes"})
         self.assertNotIn("X-Injected", message)
         self.assertIn("provider's rate-limit window", message)
 

@@ -105,7 +105,7 @@ def format_http_error(status, headers=None):
         return "LiteLLM denied this request (HTTP 403); verify the key permissions and model access."
     if status == 429:
         retry_after = headers.get("Retry-After") if headers else None
-        if isinstance(retry_after, str) and re.fullmatch(r"\\d{1,5}", retry_after.strip()):
+        if isinstance(retry_after, str) and re.fullmatch(r"\d{1,5}", retry_after.strip()):
             return f"LiteLLM rate limit reached (HTTP 429); retry after {retry_after.strip()} seconds."
         return "LiteLLM rate limit reached (HTTP 429); retry after the provider's rate-limit window."
     if status >= 500:
