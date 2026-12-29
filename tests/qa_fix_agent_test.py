@@ -76,6 +76,19 @@ class FixAgentTests(unittest.TestCase):
             FIX_AGENT.request_patch(Mock(), opener=opener)
         self.assertNotIn("secret response body", str(caught.exception))
 
+    def test_classifies_authentication_permission_rate_limit_and_upstream_errors(self):
+        self.assertIn("credential", FIX_AGENT.format_http_error(401).lower())
+        self.assertIn("permissions", FIX_AGENT.format_http_error(403).lower())
+        self.assertIn("rate limit", FIX_AGENT.format_http_error(429).lower())
+        self.assertIn("retry after 17 seconds", FIX_AGENT.format_http_error(429, {"Retry-After": "17"}))
+        self.assertIn("upstream service failed", FIX_AGENT.format_http_error(503))
+        self.assertIn("configured model", FIX_AGENT.format_http_error(400))
+
+    def test_http_error_classification_never_includes_untrusted_header_values(self):
+        message = FIX_AGENT.format_http_error(429, {"Retry-After": "17\\nX-Injected: yes"})
+        self.assertNotIn("X-Injected", message)
+        self.assertIn("provider's rate-limit window", message)
+
     def test_redirect_handler_refuses_redirects(self):
         handler = FIX_AGENT.NoRedirectHandler()
         self.assertIsNone(handler.redirect_request(Mock(), Mock(), 302, "Found", {}, "https://other.example/"))
