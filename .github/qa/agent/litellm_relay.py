@@ -52,8 +52,6 @@ class NoRedirectHandler(HTTPRedirectHandler):
 
 
 class RelayHandler(BaseHTTPRequestHandler):
-    request_count = 0
-    request_count_lock = Lock()
     opener = build_opener(ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context()), NoRedirectHandler())
 
     @classmethod
