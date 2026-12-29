@@ -184,7 +184,7 @@ function buildCommitUrl(run) {
 }
 
 function findReporterIssue(items, marker) {
-  const runId = String(marker || '').match(/^<!-- ai-review-run:(\\d+) -->$/)?.[1];
+  const runId = String(marker || '').match(/^<!-- ai-review-run:(\d+) -->$/)?.[1];
   if (!runId) return null;
   const attemptMarker = new RegExp('<!-- ai-review-attempt:' + runId + ':\\d+ -->');
   const candidates = Array.isArray(items) ? items : [];
@@ -262,7 +262,7 @@ function shouldDispatchAutoFix(report, issue) {
     && issue.labels.some((label) => (typeof label === 'string' ? label : label?.name) === 'ai-review');
   const body = String(issue?.body || '');
   const runId = String(report?.runId || '');
-  const hasRunBoundProvenance = /^\\d+$/.test(runId)
+  const hasRunBoundProvenance = /^\d+$/.test(runId)
     && body.includes(report?.marker || '<!-- invalid -->')
     && new RegExp('<!-- ai-review-attempt:' + runId + ':\\d+ -->').test(body);
   const isReportIssue = typeof issue?.title === 'string'
