@@ -76,7 +76,13 @@ function loadScript() {
     script.dataset.uplotScript = "true";
     script.onload = () => {
       if (typeof window.uPlot === "function") resolve(window.uPlot);
-      else reject(new Error("uPlot did not expose its browser constructor"));
+      else {
+        // A successful HTTP load can still contain an invalid or incompatible
+        // bundle. Remove the failed node so a later opt-in retry does not
+        // accumulate duplicate script elements.
+        script.remove();
+        reject(new Error("uPlot did not expose its browser constructor"));
+      }
     };
     script.onerror = () => {
       script.remove();
