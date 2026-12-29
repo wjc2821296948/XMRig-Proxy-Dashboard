@@ -184,18 +184,36 @@ function buildCommitUrl(run) {
 }
 
 function findReporterIssue(items, marker) {
-  return (Array.isArray(items) ? items : []).find((item) =>
+  const runId = String(marker || '').match(/^<!-- ai-review-run:(\d+) -->$/)?.[1];
+  if (!runId) return null;
+  const attemptMarker = new RegExp('<!-- ai-review-attempt:' + runId + ':\\d+ -->');
+  const candidates = (Array.isArray(items) ? items : []).filter((item) =>
     !item?.pull_request
     && item?.user?.login === 'github-actions[bot]'
     && typeof item.body === 'string'
-    && item.body.includes(marker)) || null;
+    && item.body.includes(marker)
+    && attemptMarker.test(item.body)
+    && typeof item.title === 'string'
+    && item.title.startsWith('AI Review Report')
+    && item.body.includes('## Full AI review report')
+    && Array.isArray(item.labels)
+    && item.labels.some((label) => (typeof label === 'string' ? label : label?.name) === 'ai-review'));
+  candidates.sort((left, right) => {
+    const leftCreated = Date.parse(left.created_at || '') || 0;
+    const rightCreated = Date.parse(right.created_at || '') || 0;
+    return rightCreated - leftCreated || Number(right.number || 0) - Number(left.number || 0);
+  });
+  return candidates[0] || null;
 }
 
 async function findReporterIssueByRun({ github, owner, repo, marker }) {
+  // Reporter Issues always carry this label. Restrict pagination to that
+  // small, purpose-built set instead of enumerating every repository Issue.
   const issues = await github.paginate(github.rest.issues.listForRepo, {
     owner,
     repo,
     state: 'all',
+    labels: 'ai-review',
     per_page: 100,
   });
   return findReporterIssue(issues, marker);
