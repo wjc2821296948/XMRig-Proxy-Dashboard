@@ -6,13 +6,14 @@ from urllib.request import HTTPSHandler, HTTPRedirectHandler, ProxyHandler, Requ
 import json
 import os
 import ssl
-from threading import Lock
+import fcntl
 
 UPSTREAM_URL = "https://litellm.lrate.top/v1/chat/completions"
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_REQUESTS_PER_RUN = 60
 MAX_OUTPUT_TOKENS = 2048
+REQUEST_BUDGET_FILE = "/var/lib/qa-relay/request-count"
 
 
 class RelayError(ValueError):
@@ -56,12 +57,32 @@ class RelayHandler(BaseHTTPRequestHandler):
     opener = build_opener(ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context()), NoRedirectHandler())
 
     @classmethod
-    def claim_request_slot(cls) -> bool:
-        """Atomically reserve one of the per-run upstream request slots."""
-        with cls.request_count_lock:
-            if cls.request_count >= MAX_REQUESTS_PER_RUN:
+    def claim_request_slot(cls, budget_file: str) -> bool:
+        """Atomically reserve a request slot in a host-mounted per-run state file.
+
+        The file survives a relay-process/container restart during this workflow
+        attempt, so restarting the credential-holding relay cannot reset its cap.
+        """
+        try:
+            descriptor = os.open(budget_file, os.O_CREAT | os.O_RDWR, 0o600)
+        except OSError:
+            # Fail closed if the durable budget cannot be read or updated.
+            return False
+
+        with os.fdopen(descriptor, "r+b") as state:
+            fcntl.flock(state.fileno(), fcntl.LOCK_EX)
+            raw_count = state.read(64).strip()
+            try:
+                count = int(raw_count or b"0")
+            except ValueError:
                 return False
-            cls.request_count += 1
+            if count < 0 or count >= MAX_REQUESTS_PER_RUN:
+                return False
+            state.seek(0)
+            state.truncate()
+            state.write(str(count + 1).encode("ascii"))
+            state.flush()
+            os.fsync(state.fileno())
             return True
 
     def respond(self, status: int, body: bytes, content_type: str = "application/json") -> None:
@@ -97,7 +118,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             self.respond(400, json.dumps({"error": str(error)}).encode("utf-8"))
             return
 
-        if not RelayHandler.claim_request_slot():
+        if not RelayHandler.claim_request_slot(self.server.budget_file):
             self.respond(429, b'{"error":"QA model request limit reached"}')
             return
 
@@ -138,6 +159,7 @@ def main():
     server = HTTPServer(("0.0.0.0", 8080), RelayHandler)
     server.api_key = api_key
     server.model = model
+    server.budget_file = REQUEST_BUDGET_FILE
     server.serve_forever()
 
 
