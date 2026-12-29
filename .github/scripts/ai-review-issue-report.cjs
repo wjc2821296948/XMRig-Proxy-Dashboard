@@ -184,11 +184,21 @@ function buildCommitUrl(run) {
 }
 
 function findReporterIssue(items, marker) {
-  return (Array.isArray(items) ? items : []).find((item) =>
+  const runId = String(marker || '').match(/^<!-- ai-review-run:(\\d+) -->$/)?.[1];
+  if (!runId) return null;
+  const attemptMarker = new RegExp('<!-- ai-review-attempt:' + runId + ':\\d+ -->');
+  const candidates = Array.isArray(items) ? items : [];
+  return candidates.find((item) =>
     !item?.pull_request
     && item?.user?.login === 'github-actions[bot]'
     && typeof item.body === 'string'
-    && item.body.includes(marker)) || null;
+    && item.body.includes(marker)
+    && attemptMarker.test(item.body)
+    && typeof item.title === 'string'
+    && item.title.startsWith('AI Review Report')
+    && item.body.includes('## Full AI review report')
+    && Array.isArray(item.labels)
+    && item.labels.some((label) => (typeof label === 'string' ? label : label?.name) === 'ai-review')) || null;
 }
 
 async function findReporterIssueByRun({ github, owner, repo, marker }) {
@@ -251,13 +261,17 @@ function shouldDispatchAutoFix(report, issue) {
   const hasReviewLabel = Array.isArray(issue?.labels)
     && issue.labels.some((label) => (typeof label === 'string' ? label : label?.name) === 'ai-review');
   const body = String(issue?.body || '');
+  const runId = String(report?.runId || '');
+  const hasRunBoundProvenance = /^\\d+$/.test(runId)
+    && body.includes(report?.marker || '<!-- invalid -->')
+    && new RegExp('<!-- ai-review-attempt:' + runId + ':\\d+ -->').test(body);
   const isReportIssue = typeof issue?.title === 'string'
     && issue.title.startsWith('AI Review Report')
-    && /<!-- ai-review-run:\d+ -->/.test(body)
     && body.includes('## Full AI review report');
   return Boolean(
     isReporterBot
     && isReportIssue
+    && hasRunBoundProvenance
     && report?.executionSucceeded
     && report?.counts?.parseReliable
     && report.counts.total > 0
