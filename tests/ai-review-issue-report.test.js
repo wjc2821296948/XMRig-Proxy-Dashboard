@@ -257,9 +257,12 @@ test('matches only complete run-bound reporter Issues, not generic bot-authored 
   const fence = String.fromCharCode(96).repeat(3);
   const fencedAttemptMarker = { ...botIssue, body: [marker, fence + 'html', attemptMarker, fence, '## Full AI review report'].join('\n') };
   const indentedRunMarker = { ...botIssue, body: ['    ' + marker, attemptMarker, '## Full AI review report'].join('\n') };
+  const fence = String.fromCharCode(96).repeat(3);
+  const inlineCodeBeforeMarkers = { ...botIssue, body: [fence + 'inline' + fence, marker, attemptMarker, '## Full AI review report'].join('\n') };
   assert.equal(findReporterIssue([quotedRunMarker], marker, attemptMarker), null);
   assert.equal(findReporterIssue([fencedAttemptMarker], marker, attemptMarker), null);
   assert.equal(findReporterIssue([indentedRunMarker], marker, attemptMarker), null);
+  assert.equal(findReporterIssue([inlineCodeBeforeMarkers], marker, attemptMarker), inlineCodeBeforeMarkers);
   assert.equal(findReporterIssue([botIssue], marker, '<!-- ai-review-attempt:123456:0 -->'), null);
   assert.equal(findReporterIssue([stringLabelBotIssue], marker, attemptMarker), stringLabelBotIssue);
   assert.equal(findReporterIssue([humanIssue, pullRequest, spoofedBotIssue], marker, attemptMarker), null);
@@ -616,6 +619,7 @@ test('dispatches automatic fixes only for successful, reliable, open run-bound r
   assert.equal(shouldDispatchAutoFix(report, { ...issue, body: ['> ' + report.marker, report.attemptMarker, '## Full AI review report'].join('\n') }), false);
   const fence = String.fromCharCode(96).repeat(3);
   assert.equal(shouldDispatchAutoFix(report, { ...issue, body: [report.marker, fence + 'html', report.attemptMarker, fence, '## Full AI review report'].join('\n') }), false);
+  assert.equal(shouldDispatchAutoFix({ ...report, marker: '<!-- ai-review-run:999999 -->' }, issue), false);
   assert.equal(shouldDispatchAutoFix(report, { ...issue, body: [report.marker, '## Full AI review report'].join('\n') }), false);
   assert.equal(shouldDispatchAutoFix(report, { ...issue, body: ['<!-- ai-review-run:999999 -->', '<!-- ai-review-attempt:999999:1 -->', '## Full AI review report'].join('\n') }), false);
   assert.equal(shouldDispatchAutoFix(report, { ...issue, title: 'Unrelated issue' }), false);
