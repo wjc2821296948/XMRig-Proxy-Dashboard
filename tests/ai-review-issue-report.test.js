@@ -266,16 +266,20 @@ test('matches only complete run-bound reporter Issues, not generic bot-authored 
   assert.equal(findReporterIssue(null, marker, attemptMarker), null);
 });
 
-test('finds reporter Issues through complete REST pagination rather than search indexing', async () => {
+test('limits reporter Issue pagination to ai-review reports and selects the newest matching report', async () => {
   const calls = [];
   const marker = '<!-- ai-review-run:987654 -->';
-  const expected = {
-    number: 42,
+  const attemptMarker = '<!-- ai-review-attempt:987654:1 -->';
+  const makeIssue = (number, created_at) => ({
+    number,
+    created_at,
     title: 'AI Review Report — Run #987654',
-    body: [marker, '<!-- ai-review-attempt:987654:1 -->', '## Full AI review report'].join('\n'),
+    body: [marker, attemptMarker, '## Full AI review report'].join('\n'),
     labels: [{ name: 'ai-review' }],
     user: { login: 'github-actions[bot]' },
-  };
+  });
+  const older = makeIssue(42, '2026-12-01T00:00:00Z');
+  const newer = makeIssue(43, '2026-12-02T00:00:00Z');
   const github = {
     rest: { issues: { listForRepo: 'issues.listForRepo' } },
     paginate: async (endpoint, args) => {
@@ -283,15 +287,15 @@ test('finds reporter Issues through complete REST pagination rather than search 
       return [
         { number: 1, body: marker, user: { login: 'contributor' } },
         { number: 2, body: marker, user: { login: 'github-actions[bot]' }, pull_request: {} },
-        expected,
+        older,
+        newer,
       ];
     },
   };
-  const attemptMarker = '<!-- ai-review-attempt:987654:1 -->';
-  assert.equal(await findReporterIssueByRun({ github, owner: 'example', repo: 'project', marker, attemptMarker }), expected);
+  assert.equal(await findReporterIssueByRun({ github, owner: 'example', repo: 'project', marker, attemptMarker }), newer);
   assert.deepEqual(calls, [{
     endpoint: 'issues.listForRepo',
-    args: { owner: 'example', repo: 'project', state: 'all', per_page: 100 },
+    args: { owner: 'example', repo: 'project', state: 'all', labels: 'ai-review', per_page: 100 },
   }]);
 });
 
