@@ -581,7 +581,7 @@ test('dispatches automatic fixes only for successful, reliable, open run-bound r
   const issue = {
     number: 170,
     title: 'AI Review Report — 2026-11-21 — Run #123456',
-    body: [report.marker, '<!-- ai-review-attempt:123456:1 -->', '## Full AI review report', 'Findings'].join('\\n'),
+    body: [report.marker, '<!-- ai-review-attempt:123456:2 -->', '## Full AI review report', 'Findings'].join('\\n'),
     state: 'open',
     user: { login: 'github-actions[bot]' },
     labels: [{ name: 'ai-review' }],
