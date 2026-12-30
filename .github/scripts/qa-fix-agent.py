@@ -97,6 +97,22 @@ def build_opener():
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirectHandler())
 
 
+def format_http_error(status, headers=None):
+    """Return a useful status-specific message without exposing upstream response data."""
+    if status == 401:
+        return "LiteLLM rejected the Fixer credential (HTTP 401); verify QA_FIXER_LITELLM_API_KEY."
+    if status == 403:
+        return "LiteLLM denied this request (HTTP 403); verify the key permissions and model access."
+    if status == 429:
+        retry_after = headers.get("Retry-After") if headers else None
+        if isinstance(retry_after, str) and re.fullmatch(r"\d{1,5}", retry_after.strip()):
+            return f"LiteLLM rate limit reached (HTTP 429); retry after {retry_after.strip()} seconds."
+        return "LiteLLM rate limit reached (HTTP 429); retry after the provider's rate-limit window."
+    if status >= 500:
+        return f"LiteLLM upstream service failed (HTTP {status}); retry later and check provider status."
+    return f"LiteLLM rejected the request (HTTP {status}); verify the configured model and request."
+
+
 def request_patch(request, opener=None):
     opener = opener or build_opener()
     try:
@@ -104,8 +120,9 @@ def request_patch(request, opener=None):
             response_body = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as exc:
         status = exc.code
+        headers = exc.headers
         exc.close()
-        fail(f"LiteLLM returned HTTP {status}; check the Fixer key, model access, and rate limit.")
+        fail(format_http_error(status, headers))
     except TimeoutError:
         fail("The LiteLLM request timed out.")
     except urllib.error.URLError:
