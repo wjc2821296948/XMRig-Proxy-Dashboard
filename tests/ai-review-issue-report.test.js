@@ -248,25 +248,30 @@ test('matches existing report Issues only when authored by the GitHub Actions bo
   assert.equal(findReporterIssue(null, marker), null);
 });
 
-test('finds reporter Issues through complete REST pagination rather than search indexing', async () => {
+test('limits reporter Issue pagination to ai-review reports and selects the newest matching report', async () => {
   const calls = [];
   const marker = '<!-- ai-review-run:987654 -->';
-  const expected = { number: 42, body: marker, user: { login: 'github-actions[bot]' } };
+  const makeIssue = (number, created_at) => ({
+    number,
+    created_at,
+    title: 'AI Review Report — Run #987654',
+    body: [marker, '<!-- ai-review-attempt:987654:1 -->', '## Full AI review report'].join('\\n'),
+    labels: [{ name: 'ai-review' }],
+    user: { login: 'github-actions[bot]' },
+  });
+  const older = makeIssue(42, '2026-12-01T00:00:00Z');
+  const newer = makeIssue(43, '2026-12-02T00:00:00Z');
   const github = {
     rest: { issues: { listForRepo: 'issues.listForRepo' } },
     paginate: async (endpoint, args) => {
       calls.push({ endpoint, args });
-      return [
-        { number: 1, body: marker, user: { login: 'contributor' } },
-        { number: 2, body: marker, user: { login: 'github-actions[bot]' }, pull_request: {} },
-        expected,
-      ];
+      return [older, newer];
     },
   };
-  assert.equal(await findReporterIssueByRun({ github, owner: 'example', repo: 'project', marker }), expected);
+  assert.equal(await findReporterIssueByRun({ github, owner: 'example', repo: 'project', marker }), newer);
   assert.deepEqual(calls, [{
     endpoint: 'issues.listForRepo',
-    args: { owner: 'example', repo: 'project', state: 'all', per_page: 100 },
+    args: { owner: 'example', repo: 'project', state: 'all', labels: 'ai-review', per_page: 100 },
   }]);
 });
 
