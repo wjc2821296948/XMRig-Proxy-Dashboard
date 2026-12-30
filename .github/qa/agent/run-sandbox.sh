@@ -66,6 +66,11 @@ chmod 0777 "$report_mount_dir"
 # replacing or corrupting the persisted request budget.
 chmod 0700 "$relay_state_dir"
 sudo chown 10002:10002 "$relay_state_dir"
+# Initialize the durable counter before the relay starts; an empty file later
+# indicates interrupted/corrupt state and must not reset the per-run budget.
+printf '0' > "$relay_state_dir/request-count"
+chmod 0600 "$relay_state_dir/request-count"
+sudo chown 10002:10002 "$relay_state_dir/request-count"
 
 # Build the trusted sandbox images before the secret is passed to any container.
 docker build --pull -f .github/qa/agent/Dockerfile.browser -t "$agent_image" .github/qa/agent >/dev/null
