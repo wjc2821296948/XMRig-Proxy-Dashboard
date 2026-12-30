@@ -64,17 +64,14 @@ class RelayHandler(BaseHTTPRequestHandler):
         try:
             descriptor = os.open(budget_file, os.O_RDWR | os.O_CLOEXEC)
         except OSError:
-            # Fail closed if the durable budget cannot be read or updated.
+            # A missing state file must never be recreated as a fresh budget.
+            print("qa-relay: request budget state unavailable; denying requests", flush=True)
             return False
 
         with os.fdopen(descriptor, "r+b") as state:
             fcntl.flock(state.fileno(), fcntl.LOCK_EX)
             raw_count = state.read(64)
-            if not raw_count or len(raw_count) == 64 or state.read(1):
-                print("qa-relay: corrupt request budget state; denying requests", flush=True)
-                return False
-            raw_count = raw_count.strip()
-            if not raw_count.isdigit():
+            if not raw_count or len(raw_count) == 64 or state.read(1) or not raw_count.isdigit():
                 print("qa-relay: corrupt request budget state; denying requests", flush=True)
                 return False
             count = int(raw_count)
