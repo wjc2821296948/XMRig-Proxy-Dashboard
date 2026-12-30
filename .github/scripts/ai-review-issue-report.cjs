@@ -191,6 +191,29 @@ function isAttemptMarkerForRun(attemptMarker, runId) {
   return /^\d+$/.test(attempt) && Number(attempt) > 0;
 }
 
+function hasStandaloneMarkerLine(body, marker) {
+  let fence = null;
+  for (const line of String(body || '').split(/\r?\n/)) {
+    const fenceMatch = line.match(/^ {0,3}(\x60{3,}|~{3,})/);
+    if (fence) {
+      if (fenceMatch && fenceMatch[1][0] === fence.char
+        && fenceMatch[1].length >= fence.length
+        && /^\s*$/.test(line.slice(fenceMatch[0].length))) {
+        fence = null;
+      }
+      continue;
+    }
+    if (fenceMatch) {
+      fence = { char: fenceMatch[1][0], length: fenceMatch[1].length };
+      continue;
+    }
+    // Quoted or indented code is report content, not metadata.
+    if (/^(?: {4,}|\t)/.test(line) || /^ {0,3}>/.test(line)) continue;
+    if (line.trim() === marker) return true;
+  }
+  return false;
+}
+
 function findReporterIssue(items, marker, attemptMarker) {
   const runId = String(marker || '').match(/^<!-- ai-review-run:(\d+) -->$/)?.[1];
   if (!runId || !isAttemptMarkerForRun(attemptMarker, runId)) return null;
@@ -199,8 +222,8 @@ function findReporterIssue(items, marker, attemptMarker) {
     !item?.pull_request
     && item?.user?.login === 'github-actions[bot]'
     && typeof item.body === 'string'
-    && item.body.includes(marker)
-    && item.body.includes(attemptMarker)
+    && hasStandaloneMarkerLine(item.body, marker)
+    && hasStandaloneMarkerLine(item.body, attemptMarker)
     && typeof item.title === 'string'
     && item.title.startsWith('AI Review Report')
     && item.body.includes('## Full AI review report')
@@ -271,9 +294,9 @@ function shouldDispatchAutoFix(report, issue) {
   const runId = String(report?.runId || '');
   const attemptMarker = report?.attemptMarker;
   const hasRunBoundProvenance = /^\d+$/.test(runId)
-    && body.includes(report?.marker || '<!-- invalid -->')
+    && hasStandaloneMarkerLine(body, report?.marker || '<!-- invalid -->')
     && isAttemptMarkerForRun(attemptMarker, runId)
-    && body.includes(attemptMarker);
+    && hasStandaloneMarkerLine(body, attemptMarker);
   const isReportIssue = typeof issue?.title === 'string'
     && issue.title.startsWith('AI Review Report')
     && body.includes('## Full AI review report');
