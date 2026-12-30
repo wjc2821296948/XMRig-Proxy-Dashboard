@@ -248,9 +248,12 @@ test('matches only complete run-bound reporter Issues, not generic bot-authored 
   const spoofedBotIssue = { ...botIssue, body: [marker, '## Full AI review report', 'Findings'].join('\\n') };
   const unlabelledBotIssue = { ...botIssue, labels: [] };
 
-  assert.equal(findReporterIssue([humanIssue, pullRequest, spoofedBotIssue, unlabelledBotIssue, botIssue], marker), botIssue);
-  assert.equal(findReporterIssue([humanIssue, pullRequest, spoofedBotIssue], marker), null);
-  assert.equal(findReporterIssue(null, marker), null);
+  const staleAttemptIssue = { ...botIssue, body: body.replace(attemptMarker, '<!-- ai-review-attempt:123456:1 -->') };
+  assert.equal(findReporterIssue([humanIssue, pullRequest, spoofedBotIssue, unlabelledBotIssue, staleAttemptIssue, botIssue], marker, attemptMarker), botIssue);
+  assert.equal(findReporterIssue([staleAttemptIssue], marker, attemptMarker), null);
+  assert.equal(findReporterIssue([botIssue], marker, '<!-- ai-review-attempt:123456:1 -->'), null);
+  assert.equal(findReporterIssue([humanIssue, pullRequest, spoofedBotIssue], marker, attemptMarker), null);
+  assert.equal(findReporterIssue(null, marker, attemptMarker), null);
 });
 
 test('finds reporter Issues through complete REST pagination rather than search indexing', async () => {
@@ -274,7 +277,8 @@ test('finds reporter Issues through complete REST pagination rather than search 
       ];
     },
   };
-  assert.equal(await findReporterIssueByRun({ github, owner: 'example', repo: 'project', marker }), expected);
+  const attemptMarker = '<!-- ai-review-attempt:987654:1 -->';
+  assert.equal(await findReporterIssueByRun({ github, owner: 'example', repo: 'project', marker, attemptMarker }), expected);
   assert.deepEqual(calls, [{
     endpoint: 'issues.listForRepo',
     args: { owner: 'example', repo: 'project', state: 'all', per_page: 100 },
@@ -583,6 +587,10 @@ test('dispatches automatic fixes only for successful, reliable, open run-bound r
     labels: [{ name: 'ai-review' }],
   };
   assert.equal(shouldDispatchAutoFix(report, issue), true);
+  assert.equal(shouldDispatchAutoFix(report, {
+    ...issue,
+    body: issue.body.replace(report.attemptMarker, '<!-- ai-review-attempt:123456:1 -->'),
+  }), false);
   assert.equal(shouldDispatchAutoFix({ ...report, executionSucceeded: false }, issue), false);
   assert.equal(shouldDispatchAutoFix({ ...report, counts: { parseReliable: false, total: 2 } }, issue), false);
   assert.equal(shouldDispatchAutoFix({ ...report, counts: { parseReliable: true, total: 0, unclassified: 0 } }, issue), false);
