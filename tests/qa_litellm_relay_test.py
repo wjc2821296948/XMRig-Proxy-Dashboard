@@ -75,6 +75,14 @@ class LiteLLMRelayTests(unittest.TestCase):
             self.assertFalse(RELAY.RelayHandler.claim_request_slot(budget_file))
             self.assertEqual(Path(budget_file).read_text(encoding="ascii"), str(RELAY.MAX_REQUESTS_PER_RUN))
 
+    def test_request_budget_fails_closed_when_state_file_is_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            budget_file = Path(directory) / "request-count"
+            with patch("builtins.print") as log:
+                self.assertFalse(RELAY.RelayHandler.claim_request_slot(str(budget_file)))
+                log.assert_called_once_with("qa-relay: request budget state unavailable; denying requests", flush=True)
+            self.assertFalse(budget_file.exists())
+
     def test_request_budget_fails_closed_when_state_is_corrupt(self):
         with tempfile.TemporaryDirectory() as directory:
             budget_file = Path(directory) / "request-count"
@@ -83,6 +91,15 @@ class LiteLLMRelayTests(unittest.TestCase):
                 self.assertFalse(RELAY.RelayHandler.claim_request_slot(str(budget_file)))
                 log.assert_called_once_with("qa-relay: corrupt request budget state; denying requests", flush=True)
             self.assertEqual(budget_file.read_text(encoding="ascii"), "not-a-counter")
+
+    def test_request_budget_rejects_trailing_whitespace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            budget_file = Path(directory) / "request-count"
+            budget_file.write_text("0\\n", encoding="ascii")
+            with patch("builtins.print") as log:
+                self.assertFalse(RELAY.RelayHandler.claim_request_slot(str(budget_file)))
+                log.assert_called_once_with("qa-relay: corrupt request budget state; denying requests", flush=True)
+            self.assertEqual(budget_file.read_text(encoding="ascii"), "0\\n")
 
     def test_request_budget_fails_closed_when_state_is_empty(self):
         with tempfile.TemporaryDirectory() as directory:
