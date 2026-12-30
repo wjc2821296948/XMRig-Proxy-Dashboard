@@ -1,0 +1,35 @@
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / ".github/qa/agent/run-sandbox.sh"
+
+
+class SandboxCleanupTests(unittest.TestCase):
+    def test_host_firewall_rule_is_removed_even_when_network_cleanup_fails(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        cleanup_start = source.index("cleanup() {")
+        cleanup_end = source.index("\n}\ntrap cleanup EXIT", cleanup_start)
+        cleanup = source[cleanup_start:cleanup_end]
+
+        self.assertIn('sudo iptables -w -D INPUT -i "$bridge" -j DROP', cleanup)
+        self.assertNotIn("docker network inspect", cleanup)
+        self.assertIn('if [ "$host_ingress_blocked" = true ] && [ -n "$bridge" ]; then', cleanup)
+
+    def test_firewall_cleanup_is_armed_before_rule_insertion(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        armed = source.index("host_ingress_blocked=true")
+        inserted = source.index('sudo iptables -w -I INPUT 1 -i "$bridge" -j DROP')
+        self.assertLess(armed, inserted)
+
+    def test_temporary_host_listener_is_stopped_and_reaped(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        cleanup_start = source.index("cleanup() {")
+        cleanup_end = source.index("\n}\ntrap cleanup EXIT", cleanup_start)
+        cleanup = source[cleanup_start:cleanup_end]
+        self.assertIn('kill "$host_test_pid"', cleanup)
+        self.assertIn('wait "$host_test_pid"', cleanup)
+
+
+if __name__ == "__main__":
+    unittest.main()
