@@ -194,18 +194,24 @@ function isAttemptMarkerForRun(attemptMarker, runId) {
 function hasStandaloneMarkerLine(body, marker) {
   let fence = null;
   for (const line of String(body || '').split(/\r?\n/)) {
-    const fenceMatch = line.match(/^ {0,3}(\x60{3,}|~{3,})/);
+    const fenceMatch = line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/);
     if (fence) {
       if (fenceMatch && fenceMatch[1][0] === fence.char
         && fenceMatch[1].length >= fence.length
-        && /^\s*$/.test(line.slice(fenceMatch[0].length))) {
+        && /^\s*$/.test(fenceMatch[2])) {
         fence = null;
       }
       continue;
     }
     if (fenceMatch) {
-      fence = { char: fenceMatch[1][0], length: fenceMatch[1].length };
-      continue;
+      // A backtick run that closes on the same line is an inline code span,
+      // not an opening fence; do not let it hide later metadata lines.
+      const inlineCodeSpan = fenceMatch[1][0] === '\x60'
+        && new RegExp('\x60{' + fenceMatch[1].length + ',}').test(fenceMatch[2]);
+      if (!inlineCodeSpan) {
+        fence = { char: fenceMatch[1][0], length: fenceMatch[1].length };
+        continue;
+      }
     }
     // Quoted or indented code is report content, not metadata.
     if (/^(?: {4,}|\t)/.test(line) || /^ {0,3}>/.test(line)) continue;
@@ -299,8 +305,10 @@ function shouldDispatchAutoFix(report, issue) {
   const body = String(issue?.body || '');
   const runId = String(report?.runId || '');
   const attemptMarker = report?.attemptMarker;
+  const expectedMarker = '<!-- ai-review-run:' + runId + ' -->';
   const hasRunBoundProvenance = /^\d+$/.test(runId)
-    && hasStandaloneMarkerLine(body, report?.marker || '<!-- invalid -->')
+    && report?.marker === expectedMarker
+    && hasStandaloneMarkerLine(body, expectedMarker)
     && isAttemptMarkerForRun(attemptMarker, runId)
     && hasStandaloneMarkerLine(body, attemptMarker);
   const isReportIssue = typeof issue?.title === 'string'
