@@ -240,12 +240,12 @@ test('builds commit links only from a validated Actions run URL', () => {
 test('matches only complete run-bound reporter Issues, not generic bot-authored Issues', () => {
   const marker = '<!-- ai-review-run:123456 -->';
   const attemptMarker = '<!-- ai-review-attempt:123456:2 -->';
-  const body = [marker, attemptMarker, '## Full AI review report', 'Findings'].join('\\n');
+  const body = [marker, attemptMarker, '## Full AI review report', 'Findings'].join('\n');
   const labels = [{ name: 'ai-review' }];
   const humanIssue = { number: 10, body, labels, title: 'AI Review Report', user: { login: 'contributor' } };
   const pullRequest = { number: 11, body, labels, title: 'AI Review Report', user: { login: 'github-actions[bot]' }, pull_request: {} };
   const botIssue = { number: 12, body, labels, title: 'AI Review Report — Run #123456', user: { login: 'github-actions[bot]' } };
-  const spoofedBotIssue = { ...botIssue, body: [marker, '## Full AI review report', 'Findings'].join('\\n') };
+  const spoofedBotIssue = { ...botIssue, body: [marker, '## Full AI review report', 'Findings'].join('\n') };
   const unlabelledBotIssue = { ...botIssue, labels: [] };
   const stringLabelBotIssue = { ...botIssue, labels: ['ai-review'] };
 
@@ -253,6 +253,13 @@ test('matches only complete run-bound reporter Issues, not generic bot-authored 
   assert.equal(findReporterIssue([humanIssue, pullRequest, spoofedBotIssue, unlabelledBotIssue, staleAttemptIssue, botIssue], marker, attemptMarker), botIssue);
   assert.equal(findReporterIssue([staleAttemptIssue], marker, attemptMarker), null);
   assert.equal(findReporterIssue([botIssue], marker, '<!-- ai-review-attempt:123456:1 -->'), null);
+  const quotedRunMarker = { ...botIssue, body: ['> ' + marker, attemptMarker, '## Full AI review report'].join('\n') };
+  const fence = String.fromCharCode(96).repeat(3);
+  const fencedAttemptMarker = { ...botIssue, body: [marker, fence + 'html', attemptMarker, fence, '## Full AI review report'].join('\n') };
+  const indentedRunMarker = { ...botIssue, body: ['    ' + marker, attemptMarker, '## Full AI review report'].join('\n') };
+  assert.equal(findReporterIssue([quotedRunMarker], marker, attemptMarker), null);
+  assert.equal(findReporterIssue([fencedAttemptMarker], marker, attemptMarker), null);
+  assert.equal(findReporterIssue([indentedRunMarker], marker, attemptMarker), null);
   assert.equal(findReporterIssue([botIssue], marker, '<!-- ai-review-attempt:123456:0 -->'), null);
   assert.equal(findReporterIssue([stringLabelBotIssue], marker, attemptMarker), stringLabelBotIssue);
   assert.equal(findReporterIssue([humanIssue, pullRequest, spoofedBotIssue], marker, attemptMarker), null);
@@ -265,7 +272,7 @@ test('finds reporter Issues through complete REST pagination rather than search 
   const expected = {
     number: 42,
     title: 'AI Review Report — Run #987654',
-    body: [marker, '<!-- ai-review-attempt:987654:1 -->', '## Full AI review report'].join('\\n'),
+    body: [marker, '<!-- ai-review-attempt:987654:1 -->', '## Full AI review report'].join('\n'),
     labels: [{ name: 'ai-review' }],
     user: { login: 'github-actions[bot]' },
   };
@@ -584,7 +591,7 @@ test('dispatches automatic fixes only for successful, reliable, open run-bound r
   const issue = {
     number: 170,
     title: 'AI Review Report — 2026-11-21 — Run #123456',
-    body: [report.marker, '<!-- ai-review-attempt:123456:2 -->', '## Full AI review report', 'Findings'].join('\\n'),
+    body: [report.marker, '<!-- ai-review-attempt:123456:2 -->', '## Full AI review report', 'Findings'].join('\n'),
     state: 'open',
     user: { login: 'github-actions[bot]' },
     labels: [{ name: 'ai-review' }],
@@ -602,8 +609,11 @@ test('dispatches automatic fixes only for successful, reliable, open run-bound r
   assert.equal(shouldDispatchAutoFix(report, { ...issue, labels: [] }), false);
   assert.equal(shouldDispatchAutoFix(report, { ...issue, user: { login: 'some-contributor' } }), false);
   assert.equal(shouldDispatchAutoFix(report, { ...issue, body: 'forged report' }), false);
-  assert.equal(shouldDispatchAutoFix(report, { ...issue, body: [report.marker, '## Full AI review report'].join('\\n') }), false);
-  assert.equal(shouldDispatchAutoFix(report, { ...issue, body: ['<!-- ai-review-run:999999 -->', '<!-- ai-review-attempt:999999:1 -->', '## Full AI review report'].join('\\n') }), false);
+  assert.equal(shouldDispatchAutoFix(report, { ...issue, body: ['> ' + report.marker, report.attemptMarker, '## Full AI review report'].join('\n') }), false);
+  const fence = String.fromCharCode(96).repeat(3);
+  assert.equal(shouldDispatchAutoFix(report, { ...issue, body: [report.marker, fence + 'html', report.attemptMarker, fence, '## Full AI review report'].join('\n') }), false);
+  assert.equal(shouldDispatchAutoFix(report, { ...issue, body: [report.marker, '## Full AI review report'].join('\n') }), false);
+  assert.equal(shouldDispatchAutoFix(report, { ...issue, body: ['<!-- ai-review-run:999999 -->', '<!-- ai-review-attempt:999999:1 -->', '## Full AI review report'].join('\n') }), false);
   assert.equal(shouldDispatchAutoFix(report, { ...issue, title: 'Unrelated issue' }), false);
 });
 
