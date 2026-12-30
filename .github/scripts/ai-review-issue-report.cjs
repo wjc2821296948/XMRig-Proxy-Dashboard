@@ -186,9 +186,9 @@ function buildCommitUrl(run) {
 function isAttemptMarkerForRun(attemptMarker, runId) {
   const prefix = '<!-- ai-review-attempt:' + runId + ':';
   const marker = String(attemptMarker || '');
-  return marker.startsWith(prefix)
-    && marker.endsWith(' -->')
-    && /^\d+$/.test(marker.slice(prefix.length, -4));
+  if (!marker.startsWith(prefix) || !marker.endsWith(' -->')) return false;
+  const attempt = marker.slice(prefix.length, -4);
+  return /^\d+$/.test(attempt) && Number(attempt) > 0;
 }
 
 function findReporterIssue(items, marker, attemptMarker) {

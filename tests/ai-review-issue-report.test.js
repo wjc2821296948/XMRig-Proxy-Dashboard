@@ -247,11 +247,14 @@ test('matches only complete run-bound reporter Issues, not generic bot-authored 
   const botIssue = { number: 12, body, labels, title: 'AI Review Report — Run #123456', user: { login: 'github-actions[bot]' } };
   const spoofedBotIssue = { ...botIssue, body: [marker, '## Full AI review report', 'Findings'].join('\\n') };
   const unlabelledBotIssue = { ...botIssue, labels: [] };
+  const stringLabelBotIssue = { ...botIssue, labels: ['ai-review'] };
 
   const staleAttemptIssue = { ...botIssue, body: body.replace(attemptMarker, '<!-- ai-review-attempt:123456:1 -->') };
   assert.equal(findReporterIssue([humanIssue, pullRequest, spoofedBotIssue, unlabelledBotIssue, staleAttemptIssue, botIssue], marker, attemptMarker), botIssue);
   assert.equal(findReporterIssue([staleAttemptIssue], marker, attemptMarker), null);
   assert.equal(findReporterIssue([botIssue], marker, '<!-- ai-review-attempt:123456:1 -->'), null);
+  assert.equal(findReporterIssue([botIssue], marker, '<!-- ai-review-attempt:123456:0 -->'), null);
+  assert.equal(findReporterIssue([stringLabelBotIssue], marker, attemptMarker), stringLabelBotIssue);
   assert.equal(findReporterIssue([humanIssue, pullRequest, spoofedBotIssue], marker, attemptMarker), null);
   assert.equal(findReporterIssue(null, marker, attemptMarker), null);
 });
