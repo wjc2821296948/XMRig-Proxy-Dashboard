@@ -60,10 +60,12 @@ class LiteLLMRelayTests(unittest.TestCase):
     def test_request_budget_is_atomic_under_concurrent_calls_and_persists(self):
         with tempfile.TemporaryDirectory() as directory:
             budget_file = str(Path(directory) / "request-count")
-            Path(budget_file).write_text("0", encoding="ascii")
+            flags_file = str(Path(directory) / "flags-check")
+            Path(flags_file).write_text("0", encoding="ascii")
             with patch.object(RELAY.os, "open", wraps=os.open) as open_file:
-                self.assertTrue(RELAY.RelayHandler.claim_request_slot(budget_file))
+                self.assertTrue(RELAY.RelayHandler.claim_request_slot(flags_file))
                 self.assertTrue(open_file.call_args.args[1] & os.O_CLOEXEC)
+            Path(budget_file).write_text("0", encoding="ascii")
             with ThreadPoolExecutor(max_workers=32) as pool:
                 claimed = list(pool.map(lambda _index: RELAY.RelayHandler.claim_request_slot(budget_file), range(64)))
             self.assertEqual(sum(claimed), RELAY.MAX_REQUESTS_PER_RUN)
