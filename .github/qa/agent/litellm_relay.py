@@ -62,18 +62,22 @@ class RelayHandler(BaseHTTPRequestHandler):
         attempt, so restarting the credential-holding relay cannot reset its cap.
         """
         try:
-            descriptor = os.open(budget_file, os.O_CREAT | os.O_RDWR, 0o600)
+            descriptor = os.open(budget_file, os.O_RDWR | os.O_CLOEXEC)
         except OSError:
             # Fail closed if the durable budget cannot be read or updated.
             return False
 
         with os.fdopen(descriptor, "r+b") as state:
             fcntl.flock(state.fileno(), fcntl.LOCK_EX)
-            raw_count = state.read(64).strip()
-            try:
-                count = int(raw_count or b"0")
-            except ValueError:
+            raw_count = state.read(64)
+            if not raw_count or len(raw_count) == 64 or state.read(1):
+                print("qa-relay: corrupt request budget state; denying requests", flush=True)
                 return False
+            raw_count = raw_count.strip()
+            if not raw_count.isdigit():
+                print("qa-relay: corrupt request budget state; denying requests", flush=True)
+                return False
+            count = int(raw_count)
             if count < 0 or count >= MAX_REQUESTS_PER_RUN:
                 return False
             state.seek(0)
