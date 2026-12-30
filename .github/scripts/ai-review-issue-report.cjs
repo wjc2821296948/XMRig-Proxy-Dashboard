@@ -188,11 +188,11 @@ function isAttemptMarkerForRun(attemptMarker, runId) {
   const marker = String(attemptMarker || '');
   return marker.startsWith(prefix)
     && marker.endsWith(' -->')
-    && /^\\d+$/.test(marker.slice(prefix.length, -4));
+    && /^\d+$/.test(marker.slice(prefix.length, -4));
 }
 
 function findReporterIssue(items, marker, attemptMarker) {
-  const runId = String(marker || '').match(/^<!-- ai-review-run:(\\d+) -->$/)?.[1];
+  const runId = String(marker || '').match(/^<!-- ai-review-run:(\d+) -->$/)?.[1];
   if (!runId || !isAttemptMarkerForRun(attemptMarker, runId)) return null;
   const candidates = Array.isArray(items) ? items : [];
   return candidates.find((item) =>
@@ -270,7 +270,7 @@ function shouldDispatchAutoFix(report, issue) {
   const body = String(issue?.body || '');
   const runId = String(report?.runId || '');
   const attemptMarker = report?.attemptMarker;
-  const hasRunBoundProvenance = /^\\d+$/.test(runId)
+  const hasRunBoundProvenance = /^\d+$/.test(runId)
     && body.includes(report?.marker || '<!-- invalid -->')
     && isAttemptMarkerForRun(attemptMarker, runId)
     && body.includes(attemptMarker);
