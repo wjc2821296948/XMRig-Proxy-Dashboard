@@ -64,8 +64,8 @@ test("Browser Explorer runs in a no-egress Docker sandbox and keeps LiteLLM cred
   assert.match(sandbox, /NoNewPrivs/);
   assert.match(sandbox, /DNS sinkhole did not return NXDOMAIN/);
   assert.match(sandbox, /unexpectedly has external DNS/);
-  assert.match(sandbox, /sudo iptables -I INPUT 1 -i/);
-  assert.match(sandbox, /sudo iptables -D INPUT -i/);
+  assert.match(sandbox, /sudo iptables -w -I INPUT 1 -i/);
+  assert.match(sandbox, /sudo iptables -w -D INPUT -i/);
   assert.match(sandbox, /host-gateway isolation probe/);
   assert.match(sandbox, /trap 'exit 143' TERM/);
   assert.match(sandbox, /trap 'exit 130' INT/);

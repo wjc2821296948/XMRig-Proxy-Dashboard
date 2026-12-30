@@ -35,10 +35,13 @@ cleanup() {
   docker network rm "$internal_network" "$egress_network" >/dev/null 2>&1 || true
   if [ -n "$host_test_pid" ]; then
     kill "$host_test_pid" >/dev/null 2>&1 || true
+    wait "$host_test_pid" >/dev/null 2>&1 || true
   fi
-  if [ "$host_ingress_blocked" = true ] && [ -n "$bridge" ] \
-      && ! docker network inspect "$internal_network" >/dev/null 2>&1; then
-    sudo iptables -D INPUT -i "$bridge" -j DROP >/dev/null 2>&1 || true
+  # Always remove our exact rule, even if Docker failed to remove the network.
+  # Cleanup must not depend on network inspection: a failed network teardown
+  # must never leave runner-host ingress blocked.
+  if [ "$host_ingress_blocked" = true ] && [ -n "$bridge" ]; then
+    sudo iptables -w -D INPUT -i "$bridge" -j DROP >/dev/null 2>&1 || true
   fi
   if [ -n "$sandbox_io_dir" ]; then
     rm -rf "$sandbox_io_dir"
@@ -77,8 +80,10 @@ docker network create "$egress_network" >/dev/null
 # containers to reach host services through the bridge gateway on some hosts.
 network_id=$(docker network inspect -f '{{.Id}}' "$internal_network")
 bridge="br-${network_id:0:12}"
-sudo iptables -I INPUT 1 -i "$bridge" -j DROP
+# Set the cleanup flag first so a failure or signal immediately after
+# inserting the rule still attempts to remove it.
 host_ingress_blocked=true
+sudo iptables -w -I INPUT 1 -i "$bridge" -j DROP
 host_gateway_ip=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$internal_network")
 # Start a temporary listener on the host bridge address so the sandbox can prove
 # that host-gateway access is blocked (rather than merely finding a closed port).
