@@ -111,7 +111,10 @@ test("Browser Explorer runs in a no-egress Docker sandbox and keeps LiteLLM cred
   assert.match(dnsSinkhole, /QuietUDPServer/);
   assert.match(relay, /https:\/\/litellm\.lrate\.top\/v1\/chat\/completions/);
   assert.match(relay, /MAX_REQUESTS_PER_RUN = 60/);
-  assert.match(relay, /request_count_lock = Lock\(\)/);
+  assert.match(relay, /REQUEST_BUDGET_FILE = "\/var\/lib\/qa-relay\/request-count"/);
+  assert.match(relay, /fcntl\.flock/);
+  assert.doesNotMatch(relay, /request_count_lock = Lock\(\)/);
+  assert.match(sandbox, /dst=\/var\/lib\/qa-relay/);
   assert.match(relay, /def claim_request_slot/);
   assert.match(relay, /MAX_OUTPUT_TOKENS = 2048/);
   assert.match(relay, /NoRedirectHandler/);

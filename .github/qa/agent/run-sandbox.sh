@@ -23,6 +23,7 @@ host_test_port=18082
 host_ingress_blocked=false
 sandbox_io_dir=""
 report_mount_dir=""
+relay_state_dir=""
 
 : "${QA_EXPLORER_LITELLM_API_KEY:?Missing dedicated Browser Explorer key}"
 : "${QA_EXPLORER_MODEL:?Missing Browser Explorer model}"
@@ -51,11 +52,14 @@ trap 'exit 143' TERM
 # directory, never the checkout or the runner's general temporary directory.
 sandbox_io_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/qa-browser-io.XXXXXX")
 report_mount_dir="$sandbox_io_dir/report"
-mkdir -p "$report_mount_dir"
+relay_state_dir="$sandbox_io_dir/relay-state"
+mkdir -p "$report_mount_dir" "$relay_state_dir"
 cp "$context_file" "$sandbox_io_dir/context.json"
 chmod 0755 "$sandbox_io_dir"
 chmod 0444 "$sandbox_io_dir/context.json"
 chmod 0777 "$report_mount_dir"
+# This directory is mounted only into the credential-holding relay, never the agent.
+chmod 0777 "$relay_state_dir"
 
 # Build the trusted sandbox images before the secret is passed to any container.
 docker build --pull -f .github/qa/agent/Dockerfile.browser -t "$agent_image" .github/qa/agent >/dev/null
@@ -103,6 +107,7 @@ dns_ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${internal_netw
 # Only this tiny, fixed-destination relay receives the LiteLLM credential.
 docker run -d --name "$relay_name" --network "$egress_network" \
   --read-only --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+  --mount "type=bind,src=${relay_state_dir},dst=/var/lib/qa-relay" \
   --user 10002:10002 --cap-drop ALL --security-opt no-new-privileges:true \
   --pids-limit 32 --memory 256m --cpus 0.5 \
   --env QA_EXPLORER_LITELLM_API_KEY --env QA_EXPLORER_MODEL \
