@@ -217,8 +217,7 @@ function hasStandaloneMarkerLine(body, marker) {
 function findReporterIssue(items, marker, attemptMarker) {
   const runId = String(marker || '').match(/^<!-- ai-review-run:(\d+) -->$/)?.[1];
   if (!runId || !isAttemptMarkerForRun(attemptMarker, runId)) return null;
-  const candidates = Array.isArray(items) ? items : [];
-  return candidates.find((item) =>
+  const candidates = (Array.isArray(items) ? items : []).filter((item) =>
     !item?.pull_request
     && item?.user?.login === 'github-actions[bot]'
     && typeof item.body === 'string'
@@ -228,7 +227,13 @@ function findReporterIssue(items, marker, attemptMarker) {
     && item.title.startsWith('AI Review Report')
     && item.body.includes('## Full AI review report')
     && Array.isArray(item.labels)
-    && item.labels.some((label) => (typeof label === 'string' ? label : label?.name) === 'ai-review')) || null;
+    && item.labels.some((label) => (typeof label === 'string' ? label : label?.name) === 'ai-review'));
+  candidates.sort((left, right) => {
+    const leftCreated = Date.parse(left.created_at || '') || 0;
+    const rightCreated = Date.parse(right.created_at || '') || 0;
+    return rightCreated - leftCreated || Number(right.number || 0) - Number(left.number || 0);
+  });
+  return candidates[0] || null;
 }
 
 async function findReporterIssueByRun({ github, owner, repo, marker, attemptMarker }) {
@@ -236,6 +241,7 @@ async function findReporterIssueByRun({ github, owner, repo, marker, attemptMark
     owner,
     repo,
     state: 'all',
+    labels: 'ai-review',
     per_page: 100,
   });
   return findReporterIssue(issues, marker, attemptMarker);
