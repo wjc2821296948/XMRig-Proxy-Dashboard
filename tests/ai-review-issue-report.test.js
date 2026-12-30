@@ -653,7 +653,7 @@ test('keeps workflow dispatch permission isolated and trusts the reporter identi
   assert.match(reporterWorkflow, /group: ai-review-report-\$\{\{ github\.event\.workflow_run\.id \}\}/);
   assert.match(reporterWorkflow, /cancel-in-progress: false/);
   assert.match(reporterScript, /ai-review-run:\$\{runId\}/);
-  assert.match(reporterWorkflow, /findReporterIssueByRun\(\{ github, owner, repo, marker: report\.marker \}\)/);
+  assert.match(reporterWorkflow, /findReporterIssueByRun\(\{ github, owner, repo, marker: report\.marker, attemptMarker: report\.attemptMarker \}\)/);
   assert.match(reporterScript, /github\.paginate\(github\.rest\.issues\.listForRepo/);
   assert.doesNotMatch(reporterWorkflow, /search\.issuesAndPullRequests/);
   assert.match(publishJob, /actions: read/);
