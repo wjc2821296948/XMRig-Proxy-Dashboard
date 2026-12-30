@@ -59,7 +59,10 @@ chmod 0755 "$sandbox_io_dir"
 chmod 0444 "$sandbox_io_dir/context.json"
 chmod 0777 "$report_mount_dir"
 # This directory is mounted only into the credential-holding relay, never the agent.
-chmod 0777 "$relay_state_dir"
+# Match the relay's unprivileged UID and prevent other runner processes from
+# replacing or corrupting the persisted request budget.
+chmod 0700 "$relay_state_dir"
+sudo chown 10002:10002 "$relay_state_dir"
 
 # Build the trusted sandbox images before the secret is passed to any container.
 docker build --pull -f .github/qa/agent/Dockerfile.browser -t "$agent_image" .github/qa/agent >/dev/null
