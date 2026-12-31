@@ -67,26 +67,28 @@ class RelayHandler(BaseHTTPRequestHandler):
         """
         try:
             descriptor = os.open(budget_file, os.O_RDWR | os.O_CLOEXEC)
+            with os.fdopen(descriptor, "r+b") as state:
+                fcntl.flock(state.fileno(), fcntl.LOCK_EX)
+                raw_count = state.read(64)
+                if not raw_count or len(raw_count) == 64 or state.read(1) or not raw_count.isdigit():
+                    print("qa-relay: corrupt request budget state; denying requests", flush=True)
+                    raise BudgetStateError("request budget state unavailable")
+                count = int(raw_count)
+                if count < 0 or count >= MAX_REQUESTS_PER_RUN:
+                    return False
+                state.seek(0)
+                state.truncate()
+                state.write(str(count + 1).encode("ascii"))
+                state.flush()
+                os.fsync(state.fileno())
+                return True
+        except BudgetStateError:
+            raise
         except OSError as error:
-            # A missing state file must never be recreated as a fresh budget.
+            # A missing/unreadable/unwritable state file must never be recreated
+            # as a fresh budget; the caller reports a distinct 503 response.
             print("qa-relay: request budget state unavailable; denying requests", flush=True)
             raise BudgetStateError("request budget state unavailable") from error
-
-        with os.fdopen(descriptor, "r+b") as state:
-            fcntl.flock(state.fileno(), fcntl.LOCK_EX)
-            raw_count = state.read(64)
-            if not raw_count or len(raw_count) == 64 or state.read(1) or not raw_count.isdigit():
-                print("qa-relay: corrupt request budget state; denying requests", flush=True)
-                raise BudgetStateError("request budget state unavailable")
-            count = int(raw_count)
-            if count < 0 or count >= MAX_REQUESTS_PER_RUN:
-                return False
-            state.seek(0)
-            state.truncate()
-            state.write(str(count + 1).encode("ascii"))
-            state.flush()
-            os.fsync(state.fileno())
-            return True
 
     def respond(self, status: int, body: bytes, content_type: str = "application/json") -> None:
         self.send_response(status)
