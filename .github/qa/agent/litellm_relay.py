@@ -20,6 +20,10 @@ class RelayError(ValueError):
     pass
 
 
+class BudgetStateError(RuntimeError):
+    """The durable request-budget state is unavailable or corrupt."""
+
+
 def prepare_payload(path: str, raw_body: bytes, model: str) -> bytes:
     """Validate one chat-completion request and pin its destination/model/budget."""
     if path != "/v1/chat/completions":
@@ -63,17 +67,17 @@ class RelayHandler(BaseHTTPRequestHandler):
         """
         try:
             descriptor = os.open(budget_file, os.O_RDWR | os.O_CLOEXEC)
-        except OSError:
+        except OSError as error:
             # A missing state file must never be recreated as a fresh budget.
             print("qa-relay: request budget state unavailable; denying requests", flush=True)
-            return False
+            raise BudgetStateError("request budget state unavailable") from error
 
         with os.fdopen(descriptor, "r+b") as state:
             fcntl.flock(state.fileno(), fcntl.LOCK_EX)
             raw_count = state.read(64)
             if not raw_count or len(raw_count) == 64 or state.read(1) or not raw_count.isdigit():
                 print("qa-relay: corrupt request budget state; denying requests", flush=True)
-                return False
+                raise BudgetStateError("request budget state unavailable")
             count = int(raw_count)
             if count < 0 or count >= MAX_REQUESTS_PER_RUN:
                 return False
@@ -117,7 +121,12 @@ class RelayHandler(BaseHTTPRequestHandler):
             self.respond(400, json.dumps({"error": str(error)}).encode("utf-8"))
             return
 
-        if not RelayHandler.claim_request_slot(self.server.budget_file):
+        try:
+            budget_claimed = RelayHandler.claim_request_slot(self.server.budget_file)
+        except BudgetStateError:
+            self.respond(503, b'{"error":"QA relay request budget state unavailable"}')
+            return
+        if not budget_claimed:
             self.respond(429, b'{"error":"QA model request limit reached"}')
             return
 

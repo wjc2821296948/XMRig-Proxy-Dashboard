@@ -124,6 +124,10 @@ test("Browser Explorer runs in a no-egress Docker sandbox and keeps LiteLLM cred
   assert.match(sandbox, /printf '0' \| sudo tee "\$relay_state_dir\/request-count"/);
   assert.doesNotMatch(sandbox, /printf '0' > "\$relay_state_dir\/request-count"/);
   assert.match(sandbox, /sudo chown 10002:10002 "\$relay_state_dir"/);
+  assert.match(sandbox, /sudo chown 10002:10002 "\\$relay_state_dir\\/request-count"/);
+  assert.match(sandbox, /sudo rm -rf -- "\\$relay_state_dir"/);
+  assert.match(relay, /class BudgetStateError/);
+  assert.match(relay, /self\\.respond\\(503, b/);
   assert.match(relay, /def claim_request_slot/);
   assert.match(relay, /MAX_OUTPUT_TOKENS = 2048/);
   assert.match(relay, /NoRedirectHandler/);

@@ -30,6 +30,14 @@ class SandboxCleanupTests(unittest.TestCase):
         self.assertIn('kill "$host_test_pid"', cleanup)
         self.assertIn('wait "$host_test_pid"', cleanup)
 
+    def test_relay_state_directory_is_removed_with_privilege(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        cleanup_start = source.index("cleanup() {")
+        cleanup_end = source.index("\n}\ntrap cleanup EXIT", cleanup_start)
+        cleanup = source[cleanup_start:cleanup_end]
+        self.assertIn('sudo rm -rf -- "$relay_state_dir"', cleanup)
+        self.assertLess(cleanup.index('sudo rm -rf -- "$relay_state_dir"'), cleanup.index('rm -rf -- "$sandbox_io_dir"'))
+
 
 if __name__ == "__main__":
     unittest.main()

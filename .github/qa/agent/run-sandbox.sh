@@ -44,7 +44,13 @@ cleanup() {
     sudo iptables -w -D INPUT -i "$bridge" -j DROP >/dev/null 2>&1 || true
   fi
   if [ -n "$sandbox_io_dir" ]; then
-    rm -rf "$sandbox_io_dir"
+    # The relay state directory is owned by UID 10002 and mode 0700.
+    # Remove it with elevated privileges so the runner does not leave the
+    # request counter behind when the temporary workspace is cleaned up.
+    if [ -n "$relay_state_dir" ]; then
+      sudo rm -rf -- "$relay_state_dir" >/dev/null 2>&1 || true
+    fi
+    rm -rf -- "$sandbox_io_dir"
   fi
 }
 trap cleanup EXIT
@@ -70,6 +76,8 @@ sudo chown 10002:10002 "$relay_state_dir"
 # initial value. An empty file later indicates corruption and must fail closed.
 sudo install -m 0600 -o 10002 -g 10002 /dev/null "$relay_state_dir/request-count"
 printf '0' | sudo tee "$relay_state_dir/request-count" >/dev/null
+# Keep the ownership explicit after the privileged write as well.
+sudo chown 10002:10002 "$relay_state_dir/request-count"
 
 # Build the trusted sandbox images before the secret is passed to any container.
 docker build --pull -f .github/qa/agent/Dockerfile.browser -t "$agent_image" .github/qa/agent >/dev/null
