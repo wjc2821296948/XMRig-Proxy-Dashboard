@@ -70,7 +70,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             with os.fdopen(descriptor, "r+b") as state:
                 fcntl.flock(state.fileno(), fcntl.LOCK_EX)
                 raw_count = state.read(64)
-                if not raw_count or len(raw_count) == 64 or state.read(1) or not raw_count.isdigit():
+                if not raw_count or state.read(1) or not raw_count.isdigit():
                     print("qa-relay: corrupt request budget state; denying requests", flush=True)
                     raise BudgetStateError("request budget state unavailable")
                 count = int(raw_count)
