@@ -183,12 +183,57 @@ function buildCommitUrl(run) {
   }
 }
 
-function findReporterIssue(items, marker) {
+function isAttemptMarkerForRun(attemptMarker, runId) {
+  const prefix = '<!-- ai-review-attempt:' + runId + ':';
+  const marker = String(attemptMarker || '');
+  if (!marker.startsWith(prefix) || !marker.endsWith(' -->')) return false;
+  const attempt = marker.slice(prefix.length, -4);
+  return /^\d+$/.test(attempt) && Number(attempt) > 0;
+}
+
+function hasStandaloneMarkerLine(body, marker) {
+  let fence = null;
+  for (const line of String(body || '').split(/\r?\n/)) {
+    const fenceMatch = line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (fenceMatch && fenceMatch[1][0] === fence.char
+        && fenceMatch[1].length >= fence.length
+        && /^\s*$/.test(fenceMatch[2])) {
+        fence = null;
+      }
+      continue;
+    }
+    if (fenceMatch) {
+      // A backtick run that closes on the same line is an inline code span,
+      // not an opening fence; do not let it hide later metadata lines.
+      const inlineCodeSpan = fenceMatch[1][0] === '\x60'
+        && new RegExp('\x60{' + fenceMatch[1].length + ',}').test(fenceMatch[2]);
+      if (!inlineCodeSpan) {
+        fence = { char: fenceMatch[1][0], length: fenceMatch[1].length };
+        continue;
+      }
+    }
+    // Quoted or indented code is report content, not metadata.
+    if (/^(?: {4,}|\t)/.test(line) || /^ {0,3}>/.test(line)) continue;
+    if (line.trim() === marker) return true;
+  }
+  return false;
+}
+
+function findReporterIssue(items, marker, attemptMarker) {
+  const runId = String(marker || '').match(/^<!-- ai-review-run:(\d+) -->$/)?.[1];
+  if (!runId || !isAttemptMarkerForRun(attemptMarker, runId)) return null;
   const candidates = (Array.isArray(items) ? items : []).filter((item) =>
     !item?.pull_request
     && item?.user?.login === 'github-actions[bot]'
     && typeof item.body === 'string'
-    && item.body.includes(marker));
+    && hasStandaloneMarkerLine(item.body, marker)
+    && hasStandaloneMarkerLine(item.body, attemptMarker)
+    && typeof item.title === 'string'
+    && item.title.startsWith('AI Review Report')
+    && item.body.includes('## Full AI review report')
+    && Array.isArray(item.labels)
+    && item.labels.some((label) => (typeof label === 'string' ? label : label?.name) === 'ai-review'));
   candidates.sort((left, right) => {
     const leftCreated = Date.parse(left.created_at || '') || 0;
     const rightCreated = Date.parse(right.created_at || '') || 0;
@@ -197,9 +242,7 @@ function findReporterIssue(items, marker) {
   return candidates[0] || null;
 }
 
-async function findReporterIssueByRun({ github, owner, repo, marker }) {
-  // Reporter Issues always carry this label. Restrict pagination to that
-  // small, purpose-built set instead of enumerating every repository Issue.
+async function findReporterIssueByRun({ github, owner, repo, marker, attemptMarker }) {
   const issues = await github.paginate(github.rest.issues.listForRepo, {
     owner,
     repo,
@@ -207,7 +250,7 @@ async function findReporterIssueByRun({ github, owner, repo, marker }) {
     labels: 'ai-review',
     per_page: 100,
   });
-  return findReporterIssue(issues, marker);
+  return findReporterIssue(issues, marker, attemptMarker);
 }
 
 async function upsertRerunSummary({ github, owner, repo, issueNumber, report }) {
@@ -260,13 +303,21 @@ function shouldDispatchAutoFix(report, issue) {
   const hasReviewLabel = Array.isArray(issue?.labels)
     && issue.labels.some((label) => (typeof label === 'string' ? label : label?.name) === 'ai-review');
   const body = String(issue?.body || '');
+  const runId = String(report?.runId || '');
+  const attemptMarker = report?.attemptMarker;
+  const expectedMarker = '<!-- ai-review-run:' + runId + ' -->';
+  const hasRunBoundProvenance = /^\d+$/.test(runId)
+    && report?.marker === expectedMarker
+    && hasStandaloneMarkerLine(body, expectedMarker)
+    && isAttemptMarkerForRun(attemptMarker, runId)
+    && hasStandaloneMarkerLine(body, attemptMarker);
   const isReportIssue = typeof issue?.title === 'string'
     && issue.title.startsWith('AI Review Report')
-    && /<!-- ai-review-run:\d+ -->/.test(body)
     && body.includes('## Full AI review report');
   return Boolean(
     isReporterBot
     && isReportIssue
+    && hasRunBoundProvenance
     && report?.executionSucceeded
     && report?.counts?.parseReliable
     && report.counts.total > 0

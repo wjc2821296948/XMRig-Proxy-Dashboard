@@ -129,7 +129,7 @@ jobs:
             // is eventually consistent and can omit a just-created report on reruns.
             // Only mutate Issues previously created by this reporter; matching markers
             // on human-authored Issues and pull requests are ignored by the helper.
-            const existing = await findReporterIssueByRun({ github, owner, repo, marker: report.marker });
+            const existing = await findReporterIssueByRun({ github, owner, repo, marker: report.marker, attemptMarker: report.attemptMarker });
 
             let issue;
             if (!existing) {
