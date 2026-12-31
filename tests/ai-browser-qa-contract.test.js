@@ -89,6 +89,8 @@ test("Browser Explorer runs in a no-egress Docker sandbox and keeps LiteLLM cred
   assert.match(browserContainer, /dst=\/report/);
   assert.match(browserContainer, /PLAYWRIGHT_BROWSERS_PATH=\/opt\/ms-playwright/);
   assert.doesNotMatch(browserContainer, /GITHUB_WORKSPACE|docker\.sock|--network host|--mount[^\n]*workspace/);
+  assert.doesNotMatch(browserContainer, /src=\$\{sandbox_io_dir\}(?:,|")/);
+  assert.match(browserContainer, /src=\$\{sandbox_io_dir\}\/context\.json,dst=\/app\/qa-context\.json,readonly/);
   assert.doesNotMatch(sandbox, /docker cp/);
   assert.match(browserDockerfile, /USER 10001:10001/);
   assert.match(browserDockerfile, /touch \/app\/qa-context\.json/);
@@ -117,6 +119,7 @@ test("Browser Explorer runs in a no-egress Docker sandbox and keeps LiteLLM cred
   assert.match(relay, /corrupt request budget state; denying requests/);
   assert.match(relay, /request budget state unavailable; denying requests/);
   assert.match(relay, /raw_count\.isdigit\(\)/);
+  assert.doesNotMatch(relay, /len\(raw_count\) == 64/);
   assert.doesNotMatch(relay, /request_count_lock = Lock\(\)/);
   assert.match(sandbox, /dst=\/var\/lib\/qa-relay/);
   assert.match(sandbox, /chmod 0700 "\$relay_state_dir"/);
