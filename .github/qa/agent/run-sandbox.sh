@@ -50,7 +50,7 @@ cleanup() {
     sudo rm -rf -- "$relay_state_dir" >/dev/null 2>&1 || true
   fi
   if [ -n "$sandbox_io_dir" ]; then
-    rm -rf -- "$sandbox_io_dir"
+    rm -rf -- "$sandbox_io_dir" >/dev/null 2>&1 || true
   fi
 }
 trap cleanup EXIT
@@ -61,15 +61,16 @@ trap 'exit 143' TERM
 # directory, never the checkout or the runner's general temporary directory.
 sandbox_io_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/qa-browser-io.XXXXXX")
 report_mount_dir="$sandbox_io_dir/report"
-relay_state_dir="$sandbox_io_dir/relay-state"
-mkdir -p "$report_mount_dir" "$relay_state_dir"
+relay_state_dir=""
+mkdir -p "$report_mount_dir"
+relay_state_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/qa-relay-state.XXXXXX")
 cp "$context_file" "$sandbox_io_dir/context.json"
 chmod 0755 "$sandbox_io_dir"
 chmod 0444 "$sandbox_io_dir/context.json"
 chmod 0777 "$report_mount_dir"
-# This directory is mounted only into the credential-holding relay, never the agent.
-# Match the relay's unprivileged UID and prevent other runner processes from
-# replacing or corrupting the persisted request budget.
+# Keep credential state outside the agent-visible workspace tree.
+# The private directory is owned by the relay UID so other runner processes
+# cannot replace or corrupt the persisted request budget.
 chmod 0700 "$relay_state_dir"
 sudo chown 10002:10002 "$relay_state_dir"
 # Create the counter with restrictive ownership and mode before writing its
@@ -78,6 +79,10 @@ sudo install -m 0600 -o 10002 -g 10002 /dev/null "$relay_state_dir/request-count
 printf '0' | sudo tee "$relay_state_dir/request-count" >/dev/null
 # Keep the ownership explicit after the privileged write as well.
 sudo chown 10002:10002 "$relay_state_dir/request-count"
+if ! sudo -u '#10002' test -r "$relay_state_dir/request-count" || ! sudo -u '#10002' test -w "$relay_state_dir/request-count"; then
+  echo "Could not initialize the QA relay request-budget state for UID 10002." >&2
+  exit 1
+fi
 
 # Build the trusted sandbox images before the secret is passed to any container.
 docker build --pull -f .github/qa/agent/Dockerfile.browser -t "$agent_image" .github/qa/agent >/dev/null
