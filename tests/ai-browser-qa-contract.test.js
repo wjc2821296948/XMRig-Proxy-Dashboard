@@ -129,6 +129,12 @@ test("Browser Explorer runs in a no-egress Docker sandbox and keeps LiteLLM cred
   assert.match(sandbox, /sudo chown 10002:10002 "\$relay_state_dir"/);
   assert.ok(sandbox.includes('sudo chown 10002:10002 "$relay_state_dir/request-count"'));
   assert.ok(sandbox.includes('sudo rm -rf -- "$relay_state_dir"'));
+  assert.match(sandbox, /relay_state_dir=\$\(mktemp -d "\$\{RUNNER_TEMP:-\\/tmp\\}\\/qa-relay-state\\.XXXXXX"\)/);
+  assert.doesNotMatch(sandbox, /relay_state_dir="\\$sandbox_io_dir\\/relay-state"/);
+  assert.match(sandbox, /sudo -u '#10002' test -r "\\$relay_state_dir\\/request-count"/);
+  assert.match(sandbox, /rm -rf -- "\\$sandbox_io_dir" >\\/dev\\/null 2>&1 \\|\\| true/);
+  assert.ok(relay.indexOf("state.write(new_value)") < relay.indexOf("state.truncate(len(new_value))"));
+  assert.match(relay, /if count < 0:[\\s\\S]*?raise BudgetStateError/);
   assert.match(relay, /class BudgetStateError/);
   assert.ok(relay.includes('self.respond(503, b\'{"error":"QA relay request budget state unavailable"}\')'));
   assert.match(relay, /def claim_request_slot/);
