@@ -81,7 +81,7 @@ class LiteLLMRelayTests(unittest.TestCase):
             budget_file.write_text("0", encoding="ascii")
             with patch.object(RELAY.os, "fdopen", side_effect=OSError("fdopen failed")):
                 with patch.object(RELAY.os, "close", wraps=os.close) as close_file:
-                    with self.assertRaisesRegex(OSError, "fdopen failed"):
+                    with self.assertRaisesRegex(RELAY.BudgetStateError, "request budget state unavailable"):
                         RELAY.RelayHandler.claim_request_slot(str(budget_file))
                     close_file.assert_called_once()
             self.assertEqual(budget_file.read_text(encoding="ascii"), "0")
