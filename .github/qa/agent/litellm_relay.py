@@ -84,11 +84,18 @@ class RelayHandler(BaseHTTPRequestHandler):
                     print("qa-relay: corrupt request budget state; denying requests", flush=True)
                     raise BudgetStateError("request budget state unavailable")
                 count = int(raw_count)
-                if count < 0 or count >= MAX_REQUESTS_PER_RUN:
+                if count < 0:
+                    print("qa-relay: corrupt request budget state; denying requests", flush=True)
+                    raise BudgetStateError("request budget state unavailable")
+                if count >= MAX_REQUESTS_PER_RUN:
                     return False
+                # Overwrite before truncating. If the process is interrupted
+                # during the write, any mixed old/new decimal prefix can only
+                # over-count the budget, never reset it to a smaller value.
+                new_value = str(count + 1).encode("ascii")
                 state.seek(0)
-                state.truncate()
-                state.write(str(count + 1).encode("ascii"))
+                state.write(new_value)
+                state.truncate(len(new_value))
                 state.flush()
                 os.fsync(state.fileno())
                 return True
