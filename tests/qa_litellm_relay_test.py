@@ -75,6 +75,17 @@ class LiteLLMRelayTests(unittest.TestCase):
             self.assertFalse(RELAY.RelayHandler.claim_request_slot(budget_file))
             self.assertEqual(Path(budget_file).read_text(encoding="ascii"), str(RELAY.MAX_REQUESTS_PER_RUN))
 
+    def test_request_budget_closes_descriptor_when_fdopen_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            budget_file = Path(directory) / "request-count"
+            budget_file.write_text("0", encoding="ascii")
+            with patch.object(RELAY.os, "fdopen", side_effect=OSError("fdopen failed")):
+                with patch.object(RELAY.os, "close", wraps=os.close) as close_file:
+                    with self.assertRaisesRegex(OSError, "fdopen failed"):
+                        RELAY.RelayHandler.claim_request_slot(str(budget_file))
+                    close_file.assert_called_once()
+            self.assertEqual(budget_file.read_text(encoding="ascii"), "0")
+
     def test_request_budget_treats_long_numeric_counter_as_exhausted(self):
         with tempfile.TemporaryDirectory() as directory:
             budget_file = Path(directory) / "request-count"
