@@ -67,7 +67,17 @@ class RelayHandler(BaseHTTPRequestHandler):
         """
         try:
             descriptor = os.open(budget_file, os.O_RDWR | os.O_CLOEXEC)
-            with os.fdopen(descriptor, "r+b") as state:
+            try:
+                state_file = os.fdopen(descriptor, "r+b")
+            except BaseException:
+                # fdopen normally takes ownership, but if wrapping fails the
+                # raw descriptor is still ours and must not leak.
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+                raise
+            with state_file as state:
                 fcntl.flock(state.fileno(), fcntl.LOCK_EX)
                 raw_count = state.read(64)
                 if not raw_count or state.read(1) or not raw_count.isdigit():
