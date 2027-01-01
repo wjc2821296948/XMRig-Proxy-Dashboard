@@ -6,17 +6,22 @@ from urllib.request import HTTPSHandler, HTTPRedirectHandler, ProxyHandler, Requ
 import json
 import os
 import ssl
-from threading import Lock
+import fcntl
 
 UPSTREAM_URL = "https://litellm.lrate.top/v1/chat/completions"
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_REQUESTS_PER_RUN = 60
 MAX_OUTPUT_TOKENS = 2048
+REQUEST_BUDGET_FILE = "/var/lib/qa-relay/request-count"
 
 
 class RelayError(ValueError):
     pass
+
+
+class BudgetStateError(RuntimeError):
+    """The durable request-budget state is unavailable or corrupt."""
 
 
 def prepare_payload(path: str, raw_body: bytes, model: str) -> bytes:
@@ -51,18 +56,56 @@ class NoRedirectHandler(HTTPRedirectHandler):
 
 
 class RelayHandler(BaseHTTPRequestHandler):
-    request_count = 0
-    request_count_lock = Lock()
     opener = build_opener(ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context()), NoRedirectHandler())
 
     @classmethod
-    def claim_request_slot(cls) -> bool:
-        """Atomically reserve one of the per-run upstream request slots."""
-        with cls.request_count_lock:
-            if cls.request_count >= MAX_REQUESTS_PER_RUN:
-                return False
-            cls.request_count += 1
-            return True
+    def claim_request_slot(cls, budget_file: str) -> bool:
+        """Atomically reserve a request slot in a host-mounted per-run state file.
+
+        The file survives a relay-process/container restart during this workflow
+        attempt, so restarting the credential-holding relay cannot reset its cap.
+        """
+        try:
+            descriptor = os.open(budget_file, os.O_RDWR | os.O_CLOEXEC)
+            try:
+                state_file = os.fdopen(descriptor, "r+b")
+            except BaseException:
+                # fdopen normally takes ownership, but if wrapping fails the
+                # raw descriptor is still ours and must not leak.
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+                raise
+            with state_file as state:
+                fcntl.flock(state.fileno(), fcntl.LOCK_EX)
+                raw_count = state.read(64)
+                if not raw_count or state.read(1) or not raw_count.isdigit():
+                    print("qa-relay: corrupt request budget state; denying requests", flush=True)
+                    raise BudgetStateError("request budget state unavailable")
+                count = int(raw_count)
+                if count < 0:
+                    print("qa-relay: corrupt request budget state; denying requests", flush=True)
+                    raise BudgetStateError("request budget state unavailable")
+                if count >= MAX_REQUESTS_PER_RUN:
+                    return False
+                # Overwrite before truncating. If the process is interrupted
+                # during the write, any mixed old/new decimal prefix can only
+                # over-count the budget, never reset it to a smaller value.
+                new_value = str(count + 1).encode("ascii")
+                state.seek(0)
+                state.write(new_value)
+                state.truncate(len(new_value))
+                state.flush()
+                os.fsync(state.fileno())
+                return True
+        except BudgetStateError:
+            raise
+        except OSError as error:
+            # A missing/unreadable/unwritable state file must never be recreated
+            # as a fresh budget; the caller reports a distinct 503 response.
+            print("qa-relay: request budget state unavailable; denying requests", flush=True)
+            raise BudgetStateError("request budget state unavailable") from error
 
     def respond(self, status: int, body: bytes, content_type: str = "application/json") -> None:
         self.send_response(status)
@@ -97,7 +140,12 @@ class RelayHandler(BaseHTTPRequestHandler):
             self.respond(400, json.dumps({"error": str(error)}).encode("utf-8"))
             return
 
-        if not RelayHandler.claim_request_slot():
+        try:
+            budget_claimed = RelayHandler.claim_request_slot(self.server.budget_file)
+        except BudgetStateError:
+            self.respond(503, b'{"error":"QA relay request budget state unavailable"}')
+            return
+        if not budget_claimed:
             self.respond(429, b'{"error":"QA model request limit reached"}')
             return
 
@@ -138,6 +186,7 @@ def main():
     server = HTTPServer(("0.0.0.0", 8080), RelayHandler)
     server.api_key = api_key
     server.model = model
+    server.budget_file = REQUEST_BUDGET_FILE
     server.serve_forever()
 
 
