@@ -86,6 +86,14 @@ class LiteLLMRelayTests(unittest.TestCase):
                     close_file.assert_called_once()
             self.assertEqual(budget_file.read_text(encoding="ascii"), "0")
 
+    def test_request_budget_rejects_negative_counter_as_corrupt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            budget_file = Path(directory) / "request-count"
+            budget_file.write_text("-1", encoding="ascii")
+            with self.assertRaisesRegex(RELAY.BudgetStateError, "request budget state unavailable"):
+                RELAY.RelayHandler.claim_request_slot(str(budget_file))
+            self.assertEqual(budget_file.read_text(encoding="ascii"), "-1")
+
     def test_request_budget_treats_long_numeric_counter_as_exhausted(self):
         with tempfile.TemporaryDirectory() as directory:
             budget_file = Path(directory) / "request-count"
