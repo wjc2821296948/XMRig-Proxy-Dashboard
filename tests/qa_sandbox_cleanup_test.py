@@ -40,6 +40,13 @@ class SandboxCleanupTests(unittest.TestCase):
         self.assertLess(state_guard, workspace_guard)
         self.assertNotIn('if [ -n "$sandbox_io_dir" ]; then\n    # The relay state', cleanup)
 
+    def test_workspace_cleanup_tolerates_unremovable_privileged_state(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        cleanup_start = source.index("cleanup() {")
+        cleanup_end = source.index("\\n}\\ntrap cleanup EXIT", cleanup_start)
+        cleanup = source[cleanup_start:cleanup_end]
+        self.assertIn('rm -rf -- "$sandbox_io_dir" >/dev/null 2>&1 || true', cleanup)
+
     def test_relay_state_directory_is_removed_with_privilege(self):
         source = SCRIPT.read_text(encoding="utf-8")
         cleanup_start = source.index("cleanup() {")
