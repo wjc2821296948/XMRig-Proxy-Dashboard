@@ -43,13 +43,13 @@ cleanup() {
   if [ "$host_ingress_blocked" = true ] && [ -n "$bridge" ]; then
     sudo iptables -w -D INPUT -i "$bridge" -j DROP >/dev/null 2>&1 || true
   fi
+  # The relay state directory is owned by UID 10002 and mode 0700.
+  # Remove it independently of the workspace guard so partial setup failures
+  # cannot leave privileged state behind.
+  if [ -n "$relay_state_dir" ]; then
+    sudo rm -rf -- "$relay_state_dir" >/dev/null 2>&1 || true
+  fi
   if [ -n "$sandbox_io_dir" ]; then
-    # The relay state directory is owned by UID 10002 and mode 0700.
-    # Remove it with elevated privileges so the runner does not leave the
-    # request counter behind when the temporary workspace is cleaned up.
-    if [ -n "$relay_state_dir" ]; then
-      sudo rm -rf -- "$relay_state_dir" >/dev/null 2>&1 || true
-    fi
     rm -rf -- "$sandbox_io_dir"
   fi
 }
