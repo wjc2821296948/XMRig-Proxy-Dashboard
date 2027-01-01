@@ -43,7 +43,7 @@ class SandboxCleanupTests(unittest.TestCase):
     def test_workspace_cleanup_tolerates_unremovable_privileged_state(self):
         source = SCRIPT.read_text(encoding="utf-8")
         cleanup_start = source.index("cleanup() {")
-        cleanup_end = source.index("\\n}\\ntrap cleanup EXIT", cleanup_start)
+        cleanup_end = source.index("\n}\ntrap cleanup EXIT", cleanup_start)
         cleanup = source[cleanup_start:cleanup_end]
         self.assertIn('rm -rf -- "$sandbox_io_dir" >/dev/null 2>&1 || true', cleanup)
 
