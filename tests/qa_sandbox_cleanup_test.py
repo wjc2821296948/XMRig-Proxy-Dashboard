@@ -30,6 +30,16 @@ class SandboxCleanupTests(unittest.TestCase):
         self.assertIn('kill "$host_test_pid"', cleanup)
         self.assertIn('wait "$host_test_pid"', cleanup)
 
+    def test_relay_state_cleanup_is_independent_of_workspace_cleanup(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        cleanup_start = source.index("cleanup() {")
+        cleanup_end = source.index("\\n}\\ntrap cleanup EXIT", cleanup_start)
+        cleanup = source[cleanup_start:cleanup_end]
+        state_guard = cleanup.index('if [ -n "$relay_state_dir" ]; then')
+        workspace_guard = cleanup.index('if [ -n "$sandbox_io_dir" ]; then')
+        self.assertLess(state_guard, workspace_guard)
+        self.assertNotIn('if [ -n "$sandbox_io_dir" ]; then\\n    # The relay state', cleanup)
+
     def test_relay_state_directory_is_removed_with_privilege(self):
         source = SCRIPT.read_text(encoding="utf-8")
         cleanup_start = source.index("cleanup() {")
