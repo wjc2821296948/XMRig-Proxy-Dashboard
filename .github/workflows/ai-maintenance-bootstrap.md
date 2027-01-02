@@ -93,4 +93,16 @@ Return a concise Markdown report in the workflow run summary using this exact he
 
 The exact `## Findings` heading and severity subheadings are required because the downstream Issue Reporter extracts and counts findings from this section. Do not put caveats, inventory notes, or other prose inside a severity subsection after its finding list; place them in a separate level-two section.
 
-If the model cannot be reached or a required explicit file cannot be read, report the exact limitation and stop. Filtered directory listings are an expected limitation under the approved integrity policy; do not retry them or treat them as proof that individual files are unavailable. Do not claim exhaustive repository coverage.
+## Mandatory terminal safe-output
+
+A final Markdown response or completed run summary does **not** satisfy this workflow's terminal safe-output requirement. Before ending the run, you must invoke one of the configured safe-output tools as your final tool call and confirm that it succeeds:
+
+- If the bounded review is complete and no GitHub write is required (the normal successful outcome for this read-only workflow), invoke the `noop` safe-output tool.
+- If you cannot complete the review because the model is unavailable or a required operation is blocked, invoke `report_incomplete` with a concise description of the blocker. Do not use `noop` to conceal incomplete work.
+- A required file being unavailable is not by itself a reason to stop: follow the Scope instructions, record the limitation, and continue where possible. Use `report_incomplete` only when the review itself cannot be completed.
+- Wait for the selected safe-output call to return successfully. If it fails, retry the terminal safe-output call once; if it still fails, invoke `report_incomplete` to record the safe-output failure.
+- Do not make any further tool calls after a successful terminal safe-output call. Then provide the final response.
+
+This workflow is read-only. Do not use any safe-output that creates or updates GitHub content.
+
+If the model cannot be reached, or a blocked required operation prevents completion of the review, report the exact limitation and stop. If an individual explicit file is unavailable, follow the Scope instructions: record it and continue where possible. Filtered directory listings are an expected limitation under the approved integrity policy; do not retry them or treat them as proof that individual files are unavailable. Do not claim exhaustive repository coverage.
